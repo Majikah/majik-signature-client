@@ -1,9 +1,11 @@
 # Majik Signature Client 2.0 Migration
 
 > **Implementation status — 2026-12-12**  
-> The client migration branch targets `@majikah/majik-signature@2.1.1` and `@majikah/majik-contact@1.0.0`. The V2 protocol, file, batch/map, and generic algorithm-indexed Contact V2 integration are implemented. The PNG contact-card regression uses the same MajikBytes extraction path as the desktop import flow.  
+> The client migration branch targets `@majikah/majik-signature@2.1.1` and `@majikah/majik-contact@1.0.0`. The V2 protocol, file, batch/map, and generic algorithm-indexed Contact V2 integration are implemented.  
 >  
-> **Remaining core-SDK gaps:** V2 high-level signing-order verification and verification of the bytes for every supplied prior revision. The current validation run for the latest contact-hydration regression is pending.
+> **Validation:** Node 22 and Node 24 CI both pass typecheck, lint, build, and all 120 tests. The PNG contact-card regression mirrors the desktop MajikBytes invite extraction flow and verifies V1-to-V2 import, compressed export/re-import, and backup restoration.  
+>  
+> **Remaining core-SDK gaps:** V2 high-level signing-order verification and verification of the bytes for every supplied prior revision.
 
 ## Goal
 
@@ -157,7 +159,7 @@ The Contact V2 integration is implemented:
 - [x] Update README examples to show V2 as the default and V1 as an explicit compatibility path.
 - [x] Document protocol selection, trusted signer requirements, hash representation, algorithm selection, policies, sessions, V2 batch/map behavior, and migration behavior.
 - [x] Add the V2 API reference and JSDoc for the new batch/map methods; review remaining public method comments in the quality gate.
-- [x] Run typecheck, lint, build, full tests (119 passed before the final persisted-V1 hydration test), and package/export smoke tests against core SDK 2.1.1 on Node 22 and Node 24.
+- [x] Run typecheck, lint, build, full tests (120 passed), and package/export smoke tests against core SDK 2.1.1 on Node 22 and Node 24.
 - [x] Verify no runtime import depends on removed root-level V1 helpers against SDK 2.1.1 (typecheck and build passed).
 - [x] Verify compatibility paths for existing contacts, stamps, backups, logs, V1 signatures/envelopes, and V1 MJKSMAP imports through the regression suite.
 - [x] Add the 2.0.0 changelog entry. Release readiness remains subject to CI and package smoke tests.
