@@ -1300,7 +1300,14 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       );
 
       expect(resultsA.valid).toBe(true);
+      expect(resultsA.keySource).toBe("caller");
+      expect(
+        resultsA.fileVerification?.results.find(
+          (entry) => entry.signerId === keyB.fingerprint,
+        )?.keySource,
+      ).toBe("embedded");
       expect(resultsB.valid).toBe(true);
+      expect(resultsB.keySource).toBe("caller");
     });
 
     it("rejects detached verification after content tampering", async () => {
@@ -1623,7 +1630,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
 
       await expect(
         client.signFile(sealed.blob, { accountId: keyB.id }),
-      ).rejects.toThrow(/Cannot sign a sealed envelope/);
+      ).rejects.toThrow(/Cannot sign a sealed (?:v2 )?envelope/);
     });
 
     it("returns a non-sealed result for an ordinary signed file", async () => {
