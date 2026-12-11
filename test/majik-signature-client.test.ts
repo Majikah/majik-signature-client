@@ -847,8 +847,13 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       expect(result.signerId).toBe(keyA.fingerprint);
       expect(result.contentHash).toBeTruthy();
       expect(result.timestamp).toBeTruthy();
-      expect(result.signature.edSignature).toBeDefined();
-      expect(result.signature.mlDsaSignature).toBeDefined();
+      if (!(result.signature instanceof MajikSignatureRecordV2)) {
+        throw new Error("Expected a V2 signature record");
+      }
+      expect(result.signature.keys).toHaveLength(2);
+      expect(result.signature.algorithms).toEqual(
+        expect.arrayContaining(["classic:ed25519", "pq:ml-dsa-87"]),
+      );
     });
 
     it("supports signText, signAndSerialize and signToJSON", async () => {
@@ -920,6 +925,8 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
         protocolVersion: 1,
         contentType: "text/plain",
       });
+      expect(await client.getV2Envelope(legacySigned.blob)).toBeNull();
+      expect(await client.extractSignature(legacySigned.blob)).toHaveLength(1);
       const stripped = await client.stripSignature(legacySigned.blob, {
         mimeType: "text/plain",
       });
@@ -1639,11 +1646,13 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
 
     it("verifies embedded signature order using trusted key material", async () => {
       const v1 = await client.signFile(blobFromText("ordered"), {
+        protocolVersion: 1,
         contentType: "text/plain",
         timestamp: "2026-08-01T10:00:00.000Z",
       });
 
       const v2 = await client.signFile(v1.blob, {
+        protocolVersion: 1,
         accountId: keyB.id,
         contentType: "text/plain",
         timestamp: "2026-08-01T10:05:00.000Z",
@@ -1662,12 +1671,14 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       const v1 = await client.signFileDetached(
         blobFromText("ordered detached"),
         {
+          protocolVersion: 1,
           contentType: "text/plain",
           timestamp: "2026-08-01T10:00:00.000Z",
         },
       );
 
       const v2 = await client.signFileDetached(v1.blob, {
+        protocolVersion: 1,
         accountId: keyB.id,
         contentType: "text/plain",
         timestamp: "2026-08-01T10:05:00.000Z",
