@@ -2980,7 +2980,7 @@ export class MajikSignatureClient extends MajikKeyClient<
       allowEmbeddedSigners?: boolean;
     },
   ): Promise<
-    | ReturnType<typeof MajikSignature.verifyFileChain>
+    | Awaited<ReturnType<typeof MajikSignature.verifyFileChain>>
     | {
         version: 2;
         valid: boolean;
@@ -3045,7 +3045,7 @@ export class MajikSignatureClient extends MajikKeyClient<
       allowEmbeddedSigners?: boolean;
     },
   ): Promise<
-    | ReturnType<typeof MajikSignature.verifyFileDetachedChain>
+    | Awaited<ReturnType<typeof MajikSignature.verifyFileDetachedChain>>
     | {
         version: 2;
         valid: boolean;
@@ -3112,7 +3112,7 @@ export class MajikSignatureClient extends MajikKeyClient<
    * @param finalFile - Value used by the verify file revisions operation.
    * @param revisions - Value used by the verify file revisions operation.
    * @param options - Optional operation-specific settings.
-   * @returns The result of the verify file revisions operation (`Promise<ReturnType<typeof MajikSignature.verifyFileRevisions>>`).
+   * @returns The result of the verify file revisions operation (`Promise<Awaited<ReturnType<typeof MajikSignature.verifyFileRevisions>>>`).
    * @throws {Error} When validation fails, required local data is unavailable, or the underlying operation cannot be completed.
    */
   /**
@@ -3172,7 +3172,7 @@ export class MajikSignatureClient extends MajikKeyClient<
         signerId: string,
       ) => MajikSignerPublicKeys | Promise<MajikSignerPublicKeys>;
     },
-  ): Promise<ReturnType<typeof MajikSignature.verifyFileRevisionsDetached>> {
+  ): Promise<Awaited<ReturnType<typeof MajikSignature.verifyFileRevisionsDetached>>> {
     try {
       if (this._isV2EnvelopeInput(envelope)) {
         throw new Error(
@@ -3697,11 +3697,17 @@ export class MajikSignatureClient extends MajikKeyClient<
   async resignFile(
     file: FileLike,
     options?: {
+      protocolVersion?: 1 | 2;
       contentType?: string;
       timestamp?: string;
       mimeType?: string;
       accountId?: string;
       validUntil?: string;
+      expectedSigners?: Array<ExpectedSigner | ExpectedSignerV2>;
+      algorithms?: readonly KeyId[];
+      hashAlgorithm?: HashAlgorithmId;
+      policy?: EnvelopePolicyOptionsV2;
+      message?: string;
     },
   ): Promise<SignFileV2Result | Awaited<ReturnType<typeof MajikSignature.signFile>>> {
     // signFile already strips before signing — resignFile is a named alias
@@ -3944,7 +3950,7 @@ export class MajikSignatureClient extends MajikKeyClient<
     file: FileLike,
     key: MajikKey,
     options?: { mimeType?: string },
-  ): Promise<ReturnType<typeof MajikSignature.canSign>> {
+  ): Promise<Awaited<ReturnType<typeof MajikSignature.canSign>>> {
     try {
       const v2Envelope = await this.getV2Envelope(file, options);
       if (v2Envelope) {
