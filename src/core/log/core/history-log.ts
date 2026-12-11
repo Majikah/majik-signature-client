@@ -210,9 +210,25 @@ export class HistoryLog extends BaseLog<"history"> {
   }
 
   private validateOperation(value: SignatureOperation): void {
-    if (!value || !value.digest) {
+    if (!value || typeof value.digest !== "string" || !value.digest) {
       throw new LogError(
         "Operation must include a digest",
+        "INVALID_OPERATION",
+      );
+    }
+    if (value.digestEntry) {
+      if (
+        value.digestAlgorithm !== value.digestEntry.alg ||
+        value.digest !== value.digestEntry.hash
+      ) {
+        throw new LogError(
+          "V2 operation digest metadata must match its tagged digest entry",
+          "INVALID_OPERATION",
+        );
+      }
+    } else if (value.digestAlgorithm !== undefined) {
+      throw new LogError(
+        "digestAlgorithm requires a matching digestEntry",
         "INVALID_OPERATION",
       );
     }
