@@ -8,6 +8,9 @@ import { MajikContact } from "@majikah/majik-contact";
 import {
   MajikSignature,
   MajikSignatureEnvelope,
+  MajikSignatureEnvelopeV2,
+  MajikSignatureRecordV1,
+  MajikSignatureRecordV2,
 } from "@majikah/majik-signature";
 
 import {
@@ -95,10 +98,10 @@ async function flushAsyncWork(): Promise<void> {
  *
  * This intentionally uses MajikContact.create() rather than a cast/fake object.
  * The signing public-key strings come from the real expected-signer representation
- * produced by MajikSignature.
+ * produced by MajikSignatureRecordV1.
  */
 function contactFromKey(key: MajikKey, label: string): MajikContact {
-  const expected = MajikSignature.expectedSignerFromKey(key);
+  const expected = MajikSignatureRecordV1.expectedSignerFromKey(key);
 
   return MajikContact.create(
     key.id,
@@ -147,7 +150,7 @@ async function installExternalContact(
 async function getFirstSignature(
   client: MajikSignatureClient,
   signedFile: Blob,
-): Promise<MajikSignature> {
+): Promise<MajikSignatureRecordV1 | MajikSignatureRecordV2> {
   const signatures = await client.extractSignature(signedFile);
   expect(signatures.length).toBeGreaterThan(0);
   return signatures[0];
@@ -231,7 +234,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       const signature = await client.signContent(DUMMY_CONTENT, {
         contentType: "text/plain",
       });
-      client.verify(DUMMY_CONTENT, signature);
+      await client.verify(DUMMY_CONTENT, signature);
 
       expect(seen.map((entry) => entry.event)).toEqual(
         expect.arrayContaining(["sign", "verify"]),
@@ -851,7 +854,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
 
     it("supports signText, signAndSerialize and signToJSON", async () => {
       const textSignature = await client.signText("Hello text");
-      expect(textSignature).toBeInstanceOf(MajikSignature);
+      expect(textSignature).toBeInstanceOf(MajikSignatureRecordV2);
 
       const serialized = await client.signAndSerialize("Hello serialized");
       expect(typeof serialized).toBe("string");
@@ -866,16 +869,16 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
 
     it("supports signAndDetach and metadata/deserialize helpers", async () => {
       const detached = await client.signAndDetach("Detached payload");
-      expect(detached.signature).toBeInstanceOf(MajikSignature);
+      expect(detached.signature).toBeInstanceOf(MajikSignatureRecordV2);
       expect(typeof detached.serialized).toBe("string");
 
       const restored = client.deserializeSignature(detached.serialized);
-      expect(restored).toBeInstanceOf(MajikSignature);
+      expect(restored).toBeInstanceOf(MajikSignatureRecordV2);
       expect(restored.signerId).toBe(keyA.fingerprint);
 
       const metadata = client.getSignatureMetadata(detached.serialized);
       expect(metadata?.signerId).toBe(keyA.fingerprint);
-      expect(metadata?.contentHash).toBe(detached.signature.contentHash);
+      expect(metadata?.contentHashEntry).toEqual(detached.signature.contentHash.toJSON());
       expect(client.getSignatureMetadata("not-a-signature")).toBeNull();
     });
 
@@ -903,14 +906,22 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
         mimeType: "text/plain",
       });
       expect(extracted).toHaveLength(1);
-      expect(extracted[0].contentHash).toBe(signature.contentHash);
+      expect(extracted[0].contentHash.toJSON()).toEqual(signature.contentHash.toJSON());
 
       const info = await client.getFileSignatureInfo(signedBlob, {
         mimeType: "text/plain",
       });
       expect(info[0].signerId).toBe(keyA.fingerprint);
 
-      const stripped = await client.stripSignature(signedBlob, {
+      await expect(
+        client.stripSignature(signedBlob, { mimeType: "text/plain" }),
+      ).rejects.toThrow("V2 signature stripping is not yet exposed");
+
+      const legacySigned = await client.signFile(source, {
+        protocolVersion: 1,
+        contentType: "text/plain",
+      });
+      const stripped = await client.stripSignature(legacySigned.blob, {
         mimeType: "text/plain",
       });
       expect(
@@ -1010,13 +1021,13 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
             contentType,
           });
 
-          expect(signature).toBeInstanceOf(MajikSignature);
-          expect(signature.version).toBe(1);
+          expect(signature).toBeInstanceOf(MajikSignatureRecordV2);
+          expect(signature.version).toBe(2);
           expect(signature.signerId).toBe(keyA.fingerprint);
           expect(signature.contentType).toBe(contentType);
           expect(signature.contentHash).toBeDefined();
-          expect(signature.edSignature).toBeDefined();
-          expect(signature.mlDsaSignature).toBeDefined();
+          expect(signature.keys).toHaveLength(2);
+          expect(signature.algorithms).toEqual(expect.arrayContaining(["classic:ed25519", "pq:ml-dsa-87"]));
         },
       );
     });
@@ -1035,11 +1046,11 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
     it("verifies valid content and rejects tampered content", async () => {
       const signature = await client.signContent(DUMMY_CONTENT);
 
-      const valid = client.verify(DUMMY_CONTENT, signature);
+      const valid = await client.verify(DUMMY_CONTENT, signature);
       expect(valid.valid).toBe(true);
       expect(valid.signerId).toBe(keyA.fingerprint);
 
-      const invalid = client.verify("Tampered content", signature);
+      const invalid = await client.verify("Tampered content", signature);
       expect(invalid.valid).toBe(false);
     });
 
@@ -1059,7 +1070,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
     it("verifies with the local account's trusted public keys", async () => {
       const signature = await client.signContent(DUMMY_CONTENT);
 
-      const result = client.verifyWithAccount(
+      const result = await client.verifyWithAccount(
         DUMMY_CONTENT,
         signature,
         keyA.id,
@@ -1094,8 +1105,8 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
         arrayToBase64(keyA.mlKemPublicKey),
         keyA.fingerprint,
         { label: "Mismatched" },
-        MajikSignature.expectedSignerFromKey(keyA).edPublicKey,
-        MajikSignature.expectedSignerFromKey(keyA).mlDsaPublicKey,
+        MajikSignatureRecordV1.expectedSignerFromKey(keyA).edPublicKey,
+        MajikSignatureRecordV1.expectedSignerFromKey(keyA).mlDsaPublicKey,
       );
 
       await client.addContact(mismatched);
@@ -1172,7 +1183,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       const sig1 = await client.signContent("one");
       const sig2 = await client.signContent("two");
 
-      const results = client.verifyBatch("one", [sig1, sig2]);
+      const results = await client.verifyBatch("one", [sig1, sig2]);
 
       expect(results).toHaveLength(2);
       expect(results[0].valid).toBe(true);
@@ -1214,7 +1225,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       });
 
       expect(signed.blob).toBeInstanceOf(Blob);
-      expect(signed.envelope).toBeInstanceOf(MajikSignatureEnvelope);
+      expect(signed.envelope).toBeInstanceOf(MajikSignatureEnvelopeV2);
       expect(signed.signature.signerId).toBe(keyA.fingerprint);
 
       const result = await client.verifyFileDetached(
@@ -2166,9 +2177,9 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       const client = await MajikSignatureClient.create({});
       const signature = await MajikSignature.sign(DUMMY_CONTENT, keyA);
 
-      expect(() =>
+      await expect(
         client.verifyWithAccount(DUMMY_CONTENT, signature, "missing-account"),
-      ).toThrow('Account not found: "missing-account"');
+      ).rejects.toThrow('Account not found: "missing-account"');
 
       await expect(
         client.verifyWithContact(DUMMY_CONTENT, signature, "missing-contact"),
