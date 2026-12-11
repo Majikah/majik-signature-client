@@ -5353,7 +5353,7 @@ export class MajikSignatureClient extends MajikKeyClient<
       const expectedSigners = await this._resolveV2BatchExpectedSigners(v2Options);
       if (expectedSigners.length === 0 && !v2Options?.allowEmbeddedSigners) {
         throw new Error(
-          "V2 streaming MJKSMAP verification requires a trusted expected signer. Supply key, contactId, address, or expectedSigners.",
+          "V2 streaming MJKSMAP verification requires a trusted key or expected signer. Supply key, contactId, address, or expectedSigners.",
         );
       }
       const results = await MajikSignatureCore.verifyFilesFromMjksMapStream(
@@ -5649,6 +5649,7 @@ export class MajikSignatureClient extends MajikKeyClient<
             res.entry.envelope,
             refs,
             {
+              protocolVersion: 1,
               mimeType: options?.mimeType ?? res.entry.mimeType,
               strict: options?.strict,
             },
