@@ -2163,12 +2163,7 @@ export class MajikSignatureClient extends MajikKeyClient<
    */
   async signContent(
     content: Uint8Array | string,
-    options?: {
-      contentType?: string;
-      timestamp?: string;
-      accountId?: string;
-      validUntil?: string;
-    },
+    options?: ClientSignOptions & { accountId?: string },
     source: HistorySource = HistorySources.SYSTEM,
   ): Promise<ClientSignatureRecord> {
     const { signature } = await this.sign(
@@ -3937,7 +3932,7 @@ export class MajikSignatureClient extends MajikKeyClient<
     pixelRowMeta?: { signerId: string; timestamp: string };
     dctMeta?: { signerId: string; timestamp: string; pHash: string };
   }> {
-    return MajikSignature.inspectStamp(image);
+    return MajikImageSignature.inspect(image);
   }
 
   /**
@@ -3946,7 +3941,7 @@ export class MajikSignatureClient extends MajikKeyClient<
    * @returns The result of the is stamped operation (`Promise<boolean>`).
    */
   static async isStamped(image: Blob): Promise<boolean> {
-    return MajikSignature.isStamped(image);
+    return MajikImageSignature.isSigned(image);
   }
 
   /**
@@ -4637,6 +4632,116 @@ export class MajikSignatureClient extends MajikKeyClient<
       this._emit("error", err, { context: "verifyMjksMapOrder" });
       throw err;
     }
+  }
+
+  /**
+   * Sign a detached file as a SignRoom participant using V2's authenticated
+   * session-context binding. Session metadata is supplied by the caller and
+   * is not inferred from local contacts.
+   */
+  async signSessionFile(
+    file: FileLike,
+    options: SessionFileSignOptionsV2 & {
+      accountId?: string;
+      saveHistory?: boolean;
+    },
+    source: HistorySource = HistorySources.SYSTEM,
+  ) {
+    return this._withSigningKey(options.accountId, "signSessionFile", async (key) => {
+      const result = await MajikSignatureCore.signSessionFile(file, key, options);
+      const digest = result.signature.contentHash.toJSON();
+      const historyReference = `${digest.alg}:${digest.hash}`;
+      const recordHistory = options.saveHistory ?? true;
+      const evidenceBytes = new Uint8Array(await result.mjksig.arrayBuffer());
+      this._recordHistory(key.fingerprint, {
+        reference_id: historyReference,
+        historyType: HistoryTypes.SIGN,
+        status: HistoryStatuses.SUCCESS,
+        source,
+        operation: {
+          digest: historyReference,
+          detached: true,
+          sealed: false,
+          tsa: !!options.tsa,
+        },
+        signerCount: result.envelope.signatures.length,
+        data: recordHistory ? evidenceBytes : undefined,
+        identity: this._identityFromKey(key),
+      }).catch((err) => console.warn(err));
+      this._emit("sign", {
+        signerId: result.signature.signerId,
+        timestamp: result.signature.timestamp,
+        protocolVersion: 2,
+        contentHash: digest.hash,
+        contentHashAlgorithm: digest.alg,
+        contentHashEntry: digest,
+      });
+      return result;
+    });
+  }
+
+  /**
+   * Verify a V2 SignRoom detached envelope against caller-supplied session
+   * contexts and trusted signer keys. The SDK checks the session commitments,
+   * envelope integrity, signature set, and configured TSA policy.
+   */
+  async verifySessionFile(
+    file: FileLike,
+    envelope: EnvelopeInputV2,
+    options: SessionFileVerifyOptionsV2,
+    source: HistorySource = HistorySources.SYSTEM,
+  ): Promise<SessionFileVerificationResultV2> {
+    const result = await MajikSignatureCore.verifySessionFile(file, envelope, options);
+    const first = result.results[0];
+    if (first?.contentHash) {
+      const historyReference = `${first.contentHash.alg}:${first.contentHash.hash}`;
+      this._recordHistory(this.getActiveAccountKey()?.fingerprint, {
+        reference_id: historyReference,
+        historyType: HistoryTypes.VERIFY,
+        status: result.valid ? HistoryStatuses.SUCCESS : HistoryStatuses.FAILED,
+        source,
+        operation: {
+          digest: historyReference,
+          detached: true,
+          sealed: false,
+          tsa: result.tsaResults.some((item) => item.present),
+        },
+        valid: result.valid,
+      }).catch((err) => console.warn(err));
+    }
+    this._emit("verify", result);
+    return result;
+  }
+
+  /** Create a V2 TSA token with the selected local TSA signing account. */
+  async signTSA(
+    request: MajikTSARequestV2,
+    tsa: { id: string; signerFingerprint: string },
+    options?: SignTSAOptionsV2 & { accountId?: string },
+  ): Promise<MajikTimestampV2> {
+    return this._withSigningKey(options?.accountId, "signTSA", async (key) => {
+      if (tsa.signerFingerprint !== key.fingerprint) {
+        throw new Error("TSA signerFingerprint must match the selected account");
+      }
+      return MajikSignatureCore.signTSA(request, key, tsa, options);
+    });
+  }
+
+  /** Attach and validate a V2 TSA token on a detached signature record. */
+  async attachTSA(
+    signature: MajikSignatureRecordV2,
+    timestamp: MajikTimestampV2,
+    trustedTsaSigner?: ExpectedSignerV2,
+  ): Promise<MajikSignatureRecordV2> {
+    return signature.withTSA(timestamp, trustedTsaSigner);
+  }
+
+  /** Verify a V2 TSA token, optionally anchoring the TSA identity to trusted keys. */
+  async verifyTSA(
+    signature: MajikSignatureRecordV2,
+    trustedTsaSigner?: ExpectedSignerV2,
+  ) {
+    return signature.verifyTSA(trustedTsaSigner);
   }
 
   /** Convert either supported signer descriptor into the V2 key-indexed form. */
