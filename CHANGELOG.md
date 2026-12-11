@@ -22,6 +22,8 @@
 - Move image-stamp inspection onto `@majikah/majik-signature/experimental/stamp`.
 - Preserve V2 tagged content hashes and their algorithms in sign/verify results and serialized history operations. Existing V1 history operations remain unchanged.
 - Align `@majikah/majik-key` to `^1.3.0` and `@majikah/majik-key-client` to `^1.0.0`.
+- Require Node.js `>=22.12.0`, matching the core signature SDK's published engine requirement.
+- Add a dedicated V2-first `API_REFERENCE.md` and publish the relevant client types from the package root.
 
 ### Compatibility and current core-SDK boundaries
 
