@@ -3127,13 +3127,14 @@ export class MajikSignatureClient extends MajikKeyClient<
     finalFile: FileLike,
     revisions: FileLike[],
     options?: {
+      protocolVersion?: 1 | 2;
       mimeType?: string;
       now?: Date;
       resolvePublicKeys?: (
         signerId: string,
       ) => MajikSignerPublicKeys | Promise<MajikSignerPublicKeys>;
     },
-  ): Promise<ReturnType<typeof MajikSignature.verifyFileRevisions>> {
+  ): Promise<Awaited<ReturnType<typeof MajikSignature.verifyFileRevisions>>> {
     try {
       if (
         options?.protocolVersion !== 1 &&
@@ -3170,7 +3171,7 @@ export class MajikSignatureClient extends MajikKeyClient<
   async verifyFileRevisionsDetached(
     finalFile: FileLike,
     revisions: FileLike[],
-    envelope: EnvelopeInput,
+    envelope: EnvelopeInput | EnvelopeInputV2,
     options?: {
       protocolVersion?: 1 | 2;
       mimeType?: string;
