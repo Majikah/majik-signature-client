@@ -3648,7 +3648,10 @@ export class MajikSignatureClient extends MajikKeyClient<
     let v2Error: unknown;
     try {
       const extracted = await MajikSignatureCore.extractEnvelope(file, options);
-      if (this._hasV2PayloadSignature(extracted.envelope)) {
+      if (
+        extracted.envelope &&
+        this._hasV2PayloadSignature(extracted.envelope)
+      ) {
         return [...extracted.envelope.signatures];
       }
       if (extracted.envelope?.signatures.length) {
