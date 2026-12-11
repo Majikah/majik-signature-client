@@ -1956,21 +1956,26 @@ export class MajikSignatureClient extends MajikKeyClient<
       const historyReference = verifyResult.contentHashEntry
         ? `${verifyResult.contentHashEntry.alg}:${verifyResult.contentHashEntry.hash}`
         : verifyResult.contentHash;
-      this._recordHistory(this.getActiveAccountKey()?.fingerprint, {
-        reference_id: historyReference,
-        historyType: HistoryTypes.VERIFY,
-        status: verifyResult.valid
-          ? HistoryStatuses.SUCCESS
-          : HistoryStatuses.FAILED,
-        source,
-        operation: {
-          ...historyDigestMetadata(verifyResult.contentHashEntry, verifyResult.contentHash),
-          detached: false,
-          sealed: false,
-          tsa: false,
-        },
-        valid: verifyResult.valid,
-      }).catch((err) => console.warn(err));
+      if (historyReference) {
+        this._recordHistory(this.getActiveAccountKey()?.fingerprint, {
+          reference_id: historyReference,
+          historyType: HistoryTypes.VERIFY,
+          status: verifyResult.valid
+            ? HistoryStatuses.SUCCESS
+            : HistoryStatuses.FAILED,
+          source,
+          operation: {
+            ...historyDigestMetadata(
+              verifyResult.contentHashEntry,
+              verifyResult.contentHash ?? historyReference,
+            ),
+            detached: false,
+            sealed: false,
+            tsa: false,
+          },
+          valid: verifyResult.valid,
+        }).catch((err) => console.warn(err));
+      }
 
       this._emit("verify", verifyResult);
       return verifyResult;
