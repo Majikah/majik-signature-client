@@ -2564,7 +2564,7 @@ export class MajikSignatureClient extends MajikKeyClient<
    */
   async verifyContent(
     content: Uint8Array | string,
-    signature: MajikSignature | MajikSignatureJSON,
+    signature: ClientSignatureRecord | ClientSignatureJSON | string,
     options?: {
       contactId?: string;
       publicKeyBase64?: string;
@@ -2609,6 +2609,8 @@ export class MajikSignatureClient extends MajikKeyClient<
       publicKeyBase64?: string;
       key?: MajikKey;
       expectedSignerId?: string;
+      expectedSigners?: readonly ExpectedSignerV2[];
+      allowEmbeddedSigners?: boolean;
       mimeType?: string;
       now?: Date;
     },
@@ -2636,12 +2638,18 @@ export class MajikSignatureClient extends MajikKeyClient<
         }
 
         if (v2Envelope) {
-          const expectedSigners = publicKeys
-            ? [this._legacyPublicKeysToExpectedSigner(publicKeys)]
-            : undefined;
+          const expectedSigners = new Map(
+            (options?.expectedSigners ?? []).map((signer) => [signer.signerId, signer]),
+          );
+          if (publicKeys) {
+            const signer = this._legacyPublicKeysToExpectedSigner(publicKeys);
+            expectedSigners.set(signer.signerId, signer);
+          }
+          const trustedSigners = [...expectedSigners.values()];
           const fileVerification = await MajikSignatureCore.verifyFile(file, {
-            expectedSigners,
-            allowEmbeddedSigners: !expectedSigners,
+            expectedSigners: trustedSigners.length ? trustedSigners : undefined,
+            allowEmbeddedSigners:
+              options?.allowEmbeddedSigners ?? trustedSigners.length === 0,
             mimeType: options?.mimeType,
             now: options?.now,
           });
@@ -2787,6 +2795,8 @@ export class MajikSignatureClient extends MajikKeyClient<
       publicKeyBase64?: string;
       key?: MajikKey;
       expectedSignerId?: string;
+      expectedSigners?: readonly ExpectedSignerV2[];
+      allowEmbeddedSigners?: boolean;
       mimeType?: string;
       now?: Date;
     },
@@ -2825,15 +2835,21 @@ export class MajikSignatureClient extends MajikKeyClient<
       }
 
       if (v2Envelope) {
-        const expectedSigners = publicKeys
-          ? [this._legacyPublicKeysToExpectedSigner(publicKeys)]
-          : undefined;
+        const expectedSigners = new Map(
+          (options?.expectedSigners ?? []).map((signer) => [signer.signerId, signer]),
+        );
+        if (publicKeys) {
+          const signer = this._legacyPublicKeysToExpectedSigner(publicKeys);
+          expectedSigners.set(signer.signerId, signer);
+        }
+        const trustedSigners = [...expectedSigners.values()];
         const fileVerification = await MajikSignatureCore.verifyFileDetached(
           file,
           v2Envelope,
           {
-            expectedSigners,
-            allowEmbeddedSigners: !expectedSigners,
+            expectedSigners: trustedSigners.length ? trustedSigners : undefined,
+            allowEmbeddedSigners:
+              options?.allowEmbeddedSigners ?? trustedSigners.length === 0,
             mimeType: options?.mimeType,
             now: options?.now,
           },
@@ -3572,7 +3588,7 @@ export class MajikSignatureClient extends MajikKeyClient<
       accountId?: string;
       validUntil?: string;
     },
-  ): Promise<ReturnType<typeof MajikSignature.signFile>> {
+  ): Promise<SignFileV2Result | Awaited<ReturnType<typeof MajikSignature.signFile>>> {
     // signFile already strips before signing — resignFile is a named alias
     // that makes the caller's intent explicit at the call-site.
     return this.signFile(file, options);
@@ -3679,8 +3695,98 @@ export class MajikSignatureClient extends MajikKeyClient<
    * @param key - MajikKey used as the cryptographic identity for the operation.
    * @returns The result of the expected signer from key operation (`ExpectedSigner`).
    */
-  static expectedSignerFromKey(key: MajikKey): ExpectedSigner {
+  static expectedSignerFromKey(
+    key: MajikKey,
+    algorithms?: readonly KeyId[],
+  ): ExpectedSignerV2 {
+    return MajikSignatureCore.expectedSignerFromKey(key, algorithms);
+  }
+
+  /** Build the legacy fixed-field signer shape for explicit V1 operations. */
+  static expectedSignerV1FromKey(key: MajikKey): ExpectedSigner {
     return MajikSignature.expectedSignerFromKey(key);
+  }
+
+  /** Resolve the V2 signer descriptor for a locally stored signing account. */
+  getExpectedSignerV2(
+    accountId?: string,
+    algorithms?: readonly KeyId[],
+  ): ExpectedSignerV2 {
+    const id = accountId ?? this.getActiveAccount()?.id;
+    if (!id) throw new Error("No active account — call setActiveAccount() first");
+    const key = this._keys.get(id);
+    if (!key) throw new Error(`Account not found in keystore: "${id}"`);
+    if (!key.hasSigningKeys) {
+      throw new Error(`Account "${id}" has no signing keys`);
+    }
+    return MajikSignatureCore.expectedSignerFromKey(key, algorithms);
+  }
+
+  /**
+   * Build V2 expected signers from local keys or the currently supported
+   * contact-card fields. Contact-derived results remain limited to the legacy
+   * Ed25519 + ML-DSA-87 fields pending generic contact key support.
+   */
+  buildExpectedSignersV2(refs: readonly SignerRef[]): ExpectedSignerV2[] {
+    return refs.map((ref) => {
+      if ("contactId" in ref) {
+        const legacy = this._contactToExpectedSigner(ref.contactId);
+        return this._legacyPublicKeysToExpectedSigner({
+          signerId: legacy.signerId,
+          edPublicKey: base64ToUint8Array(legacy.edPublicKey),
+          mlDsaPublicKey: base64ToUint8Array(legacy.mlDsaPublicKey),
+        });
+      }
+      if ("keys" in ref) return ref;
+      if (typeof (ref as ExpectedSigner).edPublicKey === "string") {
+        return this._asExpectedSignerV2(ref as ExpectedSigner);
+      }
+      return MajikSignatureCore.expectedSignerFromKey(ref as MajikKey);
+    });
+  }
+
+  /** Return the V2 algorithm-indexed signer allowlist without legacy projection. */
+  async getV2Allowlist(
+    file: FileLike,
+    options?: { mimeType?: string },
+  ): Promise<readonly ExpectedSignerV2[] | null> {
+    const envelope = await this.getV2Envelope(file, options);
+    return envelope?.allowlist ?? null;
+  }
+
+  /** Return V2 signer status while preserving each participant's registered key IDs. */
+  async getV2Signatories(
+    file: FileLike,
+    options?: { mimeType?: string },
+  ): Promise<{
+    all: Array<ExpectedSignerV2 & { hasSigned: boolean; signedAt?: string }>;
+    signed: Array<ExpectedSignerV2 & { hasSigned: true; signedAt: string }>;
+    pending: Array<ExpectedSignerV2 & { hasSigned: false }>;
+  } | null> {
+    const envelope = await this.getV2Envelope(file, options);
+    if (!envelope?.allowlist) return null;
+    const signedById = new Map(
+      envelope.signatures.map((signature) => [signature.signerId, signature]),
+    );
+    const all = envelope.allowlist.map((signer) => {
+      const signature = signedById.get(signer.signerId);
+      return {
+        ...signer,
+        hasSigned: !!signature,
+        ...(signature ? { signedAt: signature.timestamp } : {}),
+      };
+    });
+    return {
+      all,
+      signed: all.filter(
+        (entry): entry is ExpectedSignerV2 & { hasSigned: true; signedAt: string } =>
+          entry.hasSigned && typeof entry.signedAt === "string",
+      ),
+      pending: all.filter(
+        (entry): entry is ExpectedSignerV2 & { hasSigned: false } =>
+          !entry.hasSigned,
+      ),
+    };
   }
 
   /**
@@ -5187,9 +5293,16 @@ export class MajikSignatureClient extends MajikKeyClient<
   ): MajikSignerPublicKeys {
     const ed = signer.keys.find((entry) => entry.id === "classic:ed25519");
     const mlDsa = signer.keys.find((entry) => entry.id === "pq:ml-dsa-87");
-    if (!ed || !mlDsa) {
+    if (
+      !ed ||
+      !mlDsa ||
+      signer.keys.length !== 2 ||
+      signer.keys.some((entry) =>
+        entry.id !== "classic:ed25519" && entry.id !== "pq:ml-dsa-87",
+      )
+    ) {
       throw new TypeError(
-        "V1 verification requires both classic:ed25519 and pq:ml-dsa-87 public keys",
+        "This V2 signer cannot be projected to the legacy V1 key shape. Use the V2 signer/envelope APIs instead.",
       );
     }
     return {
