@@ -76,7 +76,7 @@ The Contact V2 integration is implemented:
 - [x] Use the V1 record class explicitly for V1 compatibility.
 - [x] Introduce client-level V1/V2 record and JSON unions without treating the facade as a record instance.
 - [x] Ensure the adapter never retries a failed V2 verification as V1.
-- [x] Verify public package exports and generated declaration files after the 2.1.0 build and package-root smoke test.
+- [x] Verify public package exports and generated declaration files after the 2.1.1 build and package-root smoke test.
 
 ## Phase 2 — Raw-content signing and verification
 
@@ -121,7 +121,7 @@ The Contact V2 integration is implemented:
 **Independent of the contact schema except where participant/contact lookup is required.**
 
 - [x] Add client wrappers for V2 SignRoom session signing and verification.
-- [x] Resolve session participant keys through explicit trusted-key inputs. Generic contact resolution remains in Phase 6.
+- [x] Resolve session participant keys through explicit trusted-key inputs; generic contact resolution is now implemented in Phase 6.
 - [x] Preserve trusted TSA verification and session-context binding results.
 - [x] Update image-stamp calls to the SDK's experimental exports.
 - [x] Keep the client's encrypted reusable stamp system (`MajikFile` / ML-KEM) separate from experimental image-steganography APIs.
@@ -132,7 +132,7 @@ The Contact V2 integration is implemented:
 **Implemented against Majik Contact 1.0.0.**
 
 - [x] Integrate the contact model's generic algorithm-indexed signing-key collection.
-- [x] Replace the temporary legacy-field-to-`ExpectedSignerV2` adapter with generic contact key resolution.
+- [x] Replace the interim legacy-field-to-`ExpectedSignerV2` adapter with generic indexed contact key resolution.
 - [x] Preserve compatibility with existing `edPublicKeyBase64` and `mlDsaPublicKeyBase64` fields for V1 cards and signatures.
 - [x] Update contact JSON/compressed import/export, contact directory hydration, and contact/app backup/restore.
 - [x] Keep ML-KEM, key-agreement, and wallet keys distinct from signature verification keys.
