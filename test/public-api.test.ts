@@ -6,5 +6,7 @@ describe("package root exports", () => {
     expect(MajikSignatureClient).toBeTypeOf("function");
     expect(MajikSignatureClient.expectedSignerFromKey).toBeTypeOf("function");
     expect(MajikSignatureClient.expectedSignerV1FromKey).toBeTypeOf("function");
+    expect(MajikSignatureClient.inspectStamp).toBeTypeOf("function");
+    expect(MajikSignatureClient.isStamped).toBeTypeOf("function");
   });
 });
