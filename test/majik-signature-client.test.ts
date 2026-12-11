@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 import { KeyId, MajikKey } from "@majikah/majik-key";
-import { MajikContact } from "@majikah/majik-contact";
+import { MajikContact, type SerializedMajikContactV1 } from "@majikah/majik-contact";
 import { unzlibSync } from "fflate";
 import { sha3_512 } from "@noble/hashes/sha3.js";
 import {
@@ -29,6 +29,7 @@ import {
   arrayToBase64,
   base64ToUint8Array,
 } from "../src/core/utils/utilities";
+import { MajikContactManager } from "../src/core/contacts/majik-contact-manager";
 
 // MajikKeyClient uses window.setTimeout/window.clearTimeout for account-order
 // persistence. Vitest runs in Node by default, where the timer APIs live on
@@ -660,6 +661,34 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       );
     });
 
+    it("upgrades a persisted V1 contact record to V2 during directory hydration", async () => {
+      const legacyRecord: SerializedMajikContactV1 = {
+        id: contactA.id,
+        fingerprint: contactA.fingerprint,
+        meta: { ...contactA.meta },
+        publicKeyBase64: arrayToBase64(contactA.publicKey.raw),
+        mlKey: contactA.mlKey,
+        edPublicKeyBase64: contactA.edPublicKeyBase64,
+        mlDsaPublicKeyBase64: contactA.mlDsaPublicKeyBase64,
+      };
+
+      const manager = new MajikContactManager();
+      await manager.contactAdapter.save(legacyRecord);
+      await manager.hydrate();
+
+      const hydrated = manager.getContact(contactA.id);
+      expect(hydrated).toBeInstanceOf(MajikContact);
+      expect(hydrated!.getPublicKeysBase64()).toEqual(
+        contactA.getPublicKeysBase64(),
+      );
+
+      const persisted = await manager.contactAdapter.getById(contactA.id);
+      expect(persisted).toMatchObject({ schemaVersion: 2 });
+      expect((persisted as { keys: unknown[] }).keys.length).toBe(
+        contactA.getPublicKeys().length,
+      );
+    });
+
     it("verifies a V2 signature with an indexed contact that has no X25519 key and excludes KEM keys", async () => {
       const legacyExpected = MajikSignatureRecordV1.expectedSignerFromKey(keyB);
       const contact = new MajikContact({
@@ -670,6 +699,10 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
           {
             id: KeyId.ED25519,
             publicKey: base64ToUint8Array(legacyExpected.edPublicKey),
+          },
+          {
+            id: KeyId.ML_DSA_87,
+            publicKey: base64ToUint8Array(legacyExpected.mlDsaPublicKey),
           },
           {
             id: KeyId.ML_KEM_768,
@@ -683,7 +716,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       const signature = await MajikSignatureRecordV2.sign(
         DUMMY_CONTENT,
         keyB,
-        { algorithms: [KeyId.ED25519] },
+        { algorithms: [KeyId.ED25519, KeyId.ML_DSA_87] },
       );
       const verification = await client.verifyWithContact(
         DUMMY_CONTENT,
@@ -700,6 +733,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       ])[0];
       expect(expectedSigner.keys.map((entry) => entry.id)).toEqual([
         KeyId.ED25519,
+        KeyId.ML_DSA_87,
       ]);
     });
 
