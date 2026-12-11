@@ -1997,6 +1997,36 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       );
     });
 
+    it("isolates an interrupted V2 stream and continues the remaining files", async () => {
+      const interrupted = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array([1, 2, 3]));
+          controller.error(new Error("simulated stream interruption"));
+        },
+      });
+      const result = await client.signBatchDetachedStream(
+        [
+          {
+            path: "docs/interrupted.bin",
+            source: interrupted,
+            totalBytes: 8,
+          },
+          {
+            path: "docs/complete.bin",
+            source: new Uint8Array([4, 5, 6]),
+            totalBytes: 3,
+          },
+        ],
+        { continueOnError: true },
+      );
+      expect(result.mode).toBe("map");
+      if (result.mode !== "map") throw new Error("Expected V2 map output");
+      expect(result.failures).toHaveLength(1);
+      expect(result.failures[0].path).toBe("docs/interrupted.bin");
+      expect(result.map.size).toBe(1);
+      expect(result.map.getByPath("docs/complete.bin")).toBeDefined();
+    });
+
     it("rejects oversized streaming batches before consuming sources", async () => {
       const oversized = Array.from({ length: 10_001 }, (_, index) => ({
         path: `docs/${index}.bin`,
@@ -2154,6 +2184,39 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       });
 
       expect(verified.results.every((r) => r.status === "verified")).toBe(true);
+    });
+
+    it("verifies a V2 map containing signatures with different hash algorithms", async () => {
+      const initial = await client.signBatchDetached(files, {
+        hashAlgorithm: "hash:sha-256",
+      });
+      if (initial.mode !== "map") throw new Error("Expected a V2 MJKSMAP");
+
+      const cosigned = await client.cosignMjksMap(initial.mapBlob, files, {
+        accountId: keyB.id,
+        hashAlgorithm: "hash:sha3-256",
+      });
+      if (!("map" in cosigned)) throw new Error("Expected a V2 co-signed map");
+
+      const verified = await client.verifyMjksMap(
+        cosigned.mapBlob,
+        files,
+        {
+          expectedSigners: [
+            MajikSignatureClient.expectedSignerFromKey(keyA),
+            MajikSignatureClient.expectedSignerFromKey(keyB),
+          ],
+          requireAllPresent: true,
+        },
+      );
+      expect("summary" in verified && verified.summary.allValid).toBe(true);
+      if (!("summary" in verified)) throw new Error("Expected V2 map verification results");
+
+      const hashes = verified.results.flatMap((entry) =>
+        (entry.verification?.results ?? []).map((signature) => signature.contentHash?.alg),
+      );
+      expect(hashes).toContain("hash:sha-256");
+      expect(hashes).toContain("hash:sha3-256");
     });
 
     it("round-trips map order verification", async () => {
