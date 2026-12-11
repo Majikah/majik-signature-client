@@ -944,9 +944,13 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       });
       expect(info[0].signerId).toBe(keyA.fingerprint);
 
-      await expect(
-        client.stripSignature(signedBlob, { mimeType: "text/plain" }),
-      ).rejects.toThrow("V2 signature stripping is not yet exposed");
+      const strippedV2 = await client.stripSignature(signedBlob, {
+        mimeType: "text/plain",
+      });
+      expect(
+        await client.isFileSigned(strippedV2, { mimeType: "text/plain" }),
+      ).toBe(false);
+      expect(await strippedV2.text()).toBe("File content");
 
       const legacySigned = await client.signFile(source, {
         protocolVersion: 1,
