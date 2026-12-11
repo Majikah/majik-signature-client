@@ -1727,7 +1727,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
         v2.blob,
         v2.envelope,
         [keyA, keyB],
-        { mimeType: "text/plain", strict: true },
+        { protocolVersion: 1, mimeType: "text/plain", strict: true },
       );
 
       expect(result.valid).toBe(true);
