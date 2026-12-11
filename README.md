@@ -66,7 +66,7 @@ Embedded and detached file signing also default to V2.
 ```typescript
 const signed = await client.signFile(file, {
   contentType: "application/pdf",
-  hashAlgorithm: "sha-256",
+  hashAlgorithm: "hash:sha-256",
   // algorithms: ["classic:ed25519", "pq:ml-dsa-87"],
 });
 
