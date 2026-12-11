@@ -197,9 +197,11 @@ if (result.mode === "map") {
 For legacy V1 stream output, pass `protocolVersion: 1`. Both protocols preserve one-shot source semantics; the streaming APIs operate on exact canonical unsigned bytes and do not rewrite inputs.
 ## Contacts and trusted signers
 
-Account-based V2 verification resolves generic V2 signer descriptors directly from `MajikKey`. Until the separate `majik-contact` key-schema migration is complete, contact-based signing-key resolution bridges the currently persisted Ed25519 and ML-DSA-87 public-key fields to `ExpectedSignerV2`. ML-KEM contact encryption keys are never used as signature verification keys.
+The client supports the algorithm-indexed contact model from `@majikah/majik-contact@1.0.0`. Contact import accepts both legacy V1 and V2 cards, normalizes them to the V2 runtime, and writes V2 contact records to storage and backups. Hydration also reads persisted V1 records and upgrades them to V2 without changing the contact ID, fingerprint, or key material.
 
-For algorithm-agile contact key resolution, use local `MajikKey` objects or provide an `ExpectedSignerV2` explicitly until the contact migration is integrated.
+V2 contact verification selects the algorithms declared by the signature from the contact's indexed keys. `buildExpectedSignersV2()` selects only locally registered signature algorithms present on the contact. KEM, key-agreement, and wallet keys are not used as signature verification keys. V1 signature verification retains the legacy Ed25519 + ML-DSA-87 compatibility path.
+
+The desktop PNG invite flow uses `MajikBytes.fromPNG(file)` to recover the embedded UTF-8 invite string, then passes that string to `importContactFromString()`. The client receives the invite string, decompresses its V1 or V2 contact card, and normalizes it through Majik Contact.
 
 ## Existing capabilities
 
