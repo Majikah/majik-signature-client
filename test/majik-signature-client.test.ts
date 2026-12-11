@@ -3,8 +3,10 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
-import { MajikKey } from "@majikah/majik-key";
+import { KeyId, MajikKey } from "@majikah/majik-key";
 import { MajikContact } from "@majikah/majik-contact";
+import { unzlibSync } from "fflate";
+import { sha3_512 } from "@noble/hashes/sha3.js";
 import {
   MajikSignature,
   MajikSignatureMapV2,
@@ -23,7 +25,10 @@ import {
   HistoryStatuses,
   HistoryTypes,
 } from "../src/core/log/core/enums";
-import { arrayToBase64 } from "../src/core/utils/utilities";
+import {
+  arrayToBase64,
+  base64ToUint8Array,
+} from "../src/core/utils/utilities";
 
 // MajikKeyClient uses window.setTimeout/window.clearTimeout for account-order
 // persistence. Vitest runs in Node by default, where the timer APIs live on
@@ -83,6 +88,133 @@ const FILE_FIXTURES: FileFixture[] = [
 
 function loadFixture(filename: string): Uint8Array {
   return new Uint8Array(readFileSync(join(FIXTURES_DIR, filename)));
+}
+
+/**
+ * Decode the exact MajikBytes v1 PNG payload used by the desktop
+ * DropImportContact component:
+ * PNG RGBA data -> embedded prefixed bytes -> raw UTF-8 invite string.
+ *
+ * MajikBytes' PNG encoder uses filter type 0 and authenticates the complete
+ * prefixed payload with SHA3-512 in its final row.
+ */
+function decodeMajikBytesPngInvite(png: Uint8Array): string {
+  const pngSignature = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  if (
+    png.byteLength < 33 ||
+    !pngSignature.every((byte, index) => png[index] === byte)
+  ) {
+    throw new Error("Invalid PNG signature");
+  }
+
+  const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
+  const width = view.getUint32(16);
+  const height = view.getUint32(20);
+  if (view.getUint8(24) !== 8 || view.getUint8(25) !== 6 || width === 0 || height < 3) {
+    throw new Error("Unsupported MajikBytes PNG format");
+  }
+
+  const idatChunks: Uint8Array[] = [];
+  let offset = 8;
+  let foundIend = false;
+  while (offset + 12 <= png.byteLength) {
+    const length = view.getUint32(offset);
+    const type = new TextDecoder().decode(png.subarray(offset + 4, offset + 8));
+    const dataStart = offset + 8;
+    const dataEnd = dataStart + length;
+    const chunkEnd = dataEnd + 4;
+    if (chunkEnd > png.byteLength) throw new Error("Truncated PNG chunk");
+
+    if (type === "IDAT") idatChunks.push(png.slice(dataStart, dataEnd));
+    if (type === "IEND") {
+      foundIend = true;
+      break;
+    }
+    offset = chunkEnd;
+  }
+  if (!foundIend || idatChunks.length === 0) {
+    throw new Error("PNG is missing IDAT or IEND chunks");
+  }
+
+  const compressedLength = idatChunks.reduce((sum, chunk) => sum + chunk.length, 0);
+  const compressed = new Uint8Array(compressedLength);
+  let compressedOffset = 0;
+  for (const chunk of idatChunks) {
+    compressed.set(chunk, compressedOffset);
+    compressedOffset += chunk.length;
+  }
+
+  const scanlines = unzlibSync(compressed);
+  const rowBytes = width * 4;
+  const expectedScanlineBytes = height * (rowBytes + 1);
+  if (scanlines.byteLength !== expectedScanlineBytes) {
+    throw new Error("Invalid MajikBytes PNG scanline length");
+  }
+
+  const rgba = new Uint8Array(height * rowBytes);
+  for (let y = 0; y < height; y++) {
+    const sourceStart = y * (rowBytes + 1);
+    if (scanlines[sourceStart] !== 0) {
+      throw new Error("Unexpected PNG filter in MajikBytes contact fixture");
+    }
+    rgba.set(
+      scanlines.subarray(sourceStart + 1, sourceStart + 1 + rowBytes),
+      y * rowBytes,
+    );
+  }
+
+  const readRgb = (pixelOffset: number, byteCount: number): Uint8Array => {
+    const output = new Uint8Array(byteCount);
+    let sourceOffset = pixelOffset * 4;
+    let outputOffset = 0;
+    while (outputOffset < byteCount) {
+      output[outputOffset++] = rgba[sourceOffset++];
+      if (outputOffset < byteCount) output[outputOffset++] = rgba[sourceOffset++];
+      if (outputOffset < byteCount) output[outputOffset++] = rgba[sourceOffset++];
+      sourceOffset++;
+    }
+    return output;
+  };
+
+  let sentinelRow = -1;
+  let payloadLength = 0;
+  for (let y = height - 2; y >= 0; y--) {
+    const rowStart = y * rowBytes;
+    const length =
+      (rgba[rowStart] << 16) |
+      (rgba[rowStart + 1] << 8) |
+      rgba[rowStart + 2];
+    if (length === 0) continue;
+
+    let isSentinel = true;
+    for (let x = 1; x < width; x++) {
+      const pixel = rowStart + x * 4;
+      if (rgba[pixel] !== 0 || rgba[pixel + 1] !== 0 || rgba[pixel + 2] !== 0) {
+        isSentinel = false;
+        break;
+      }
+    }
+    if (isSentinel) {
+      sentinelRow = y;
+      payloadLength = length;
+      break;
+    }
+  }
+  if (sentinelRow < 0 || payloadLength < 3) {
+    throw new Error("MajikBytes sentinel row not found");
+  }
+
+  const prefixed = readRgb(0, payloadLength);
+  const storedHash = readRgb((sentinelRow + 1) * width, 64);
+  const actualHash = sha3_512(prefixed);
+  if (!actualHash.every((byte, index) => byte === storedHash[index])) {
+    throw new Error("MajikBytes PNG payload integrity check failed");
+  }
+  if (prefixed[0] !== 0 || prefixed[1] !== 1) {
+    throw new Error("PNG payload is not a MajikBytes v1 string");
+  }
+
+  return new TextDecoder("utf-8", { fatal: true }).decode(prefixed.subarray(2));
 }
 
 function blobFromText(text: string, type = "text/plain"): Blob {
@@ -485,6 +617,90 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       // directory is a separate operation exposed by `addContact()`.
       await client.addContact(imported);
       expect(client.hasContact(contactA.id)).toBe(true);
+    });
+
+    it("imports the legacy V1 contact-card PNG using the desktop invite flow and persists V2", async () => {
+      const invite = decodeMajikBytesPngInvite(
+        loadFixture("sample-contact-card.png"),
+      );
+
+      expect(invite.trim()).not.toBe("");
+
+      const imported = await client.importContactFromString(invite);
+      expect(imported.success).toBe(true);
+
+      const contact = client.getContactByID(
+        (await client.listContacts(true)).find(
+          (entry) => ![contactA.id, contactB.id].includes(entry.id),
+        )?.id ?? "",
+      );
+      expect(contact).toBeInstanceOf(MajikContact);
+
+      const serialized = await contact!.toJSON();
+      expect(serialized.schemaVersion).toBe(2);
+      expect(serialized.keys.length).toBeGreaterThan(0);
+
+      const card = await contact!.toContactCard();
+      expect(card.schemaVersion).toBe(2);
+      expect(card.keys).toEqual(serialized.keys);
+
+      const exportedInvite = await client.exportContactCompressed(contact!);
+      const restored = await client.importContactCompressed(exportedInvite);
+      expect((await restored.toJSON()).schemaVersion).toBe(2);
+      expect(restored.getPublicKeysBase64()).toEqual(contact!.getPublicKeysBase64());
+
+      const backup = await client.backupContacts();
+      const fresh = await MajikSignatureClient.create({});
+      await fresh.restoreContacts(backup);
+      const restoredFromBackup = fresh.getContactByID(contact!.id);
+      expect(restoredFromBackup).toBeInstanceOf(MajikContact);
+      expect((await restoredFromBackup!.toJSON()).schemaVersion).toBe(2);
+      expect(restoredFromBackup!.getPublicKeysBase64()).toEqual(
+        contact!.getPublicKeysBase64(),
+      );
+    });
+
+    it("verifies a V2 signature with an indexed contact that has no X25519 key and excludes KEM keys", async () => {
+      const legacyExpected = MajikSignatureRecordV1.expectedSignerFromKey(keyB);
+      const contact = new MajikContact({
+        id: "indexed-signing-contact",
+        fingerprint: keyB.fingerprint,
+        meta: { label: "Indexed signer" },
+        keys: [
+          {
+            id: KeyId.ED25519,
+            publicKey: base64ToUint8Array(legacyExpected.edPublicKey),
+          },
+          {
+            id: KeyId.ML_KEM_768,
+            publicKey: keyB.mlKemPublicKey,
+          },
+        ],
+      });
+
+      await client.addContact(contact);
+
+      const signature = await MajikSignatureRecordV2.sign(
+        DUMMY_CONTENT,
+        keyB,
+        { algorithms: [KeyId.ED25519] },
+      );
+      const verification = await client.verifyWithContact(
+        DUMMY_CONTENT,
+        signature,
+        contact.id,
+      );
+
+      expect(verification.valid).toBe(true);
+      expect(contact.hasPublicKey(KeyId.X25519)).toBe(false);
+      expect(contact.hasPublicKey(KeyId.ML_KEM_768)).toBe(true);
+
+      const expectedSigner = client.buildExpectedSignersV2([
+        { contactId: contact.id },
+      ])[0];
+      expect(expectedSigner.keys.map((entry) => entry.id)).toEqual([
+        KeyId.ED25519,
+      ]);
     });
 
     it("updates contact metadata", async () => {
