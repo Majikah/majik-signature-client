@@ -3375,6 +3375,7 @@ export class MajikSignatureClient extends MajikKeyClient<
       Blob | { file: Blob; mimeType?: string; expectedSignerId?: string }
     >,
     options?: {
+      protocolVersion?: 1 | 2;
       contactId?: string;
       publicKeyBase64?: string;
       key?: MajikKey;
@@ -3384,18 +3385,14 @@ export class MajikSignatureClient extends MajikKeyClient<
     source: HistorySource = HistorySources.SYSTEM,
   ): Promise<
     Array<
-      VerificationResult & {
+      VerifyResult & {
         handler: string | undefined;
         mimeType: string | undefined;
         error: Error | null;
+        fileVerification?: FileVerificationV2;
       }
     >
   > {
-    const publicKeys = await this._resolveSignerPublicKeys(options).catch(
-      () => null,
-    );
-    const activeFingerprint = this.getActiveAccountKey()?.fingerprint;
-
     return Promise.all(
       files.map(async (entry) => {
         const { file, mimeType, expectedSignerId } =
@@ -3410,85 +3407,39 @@ export class MajikSignatureClient extends MajikKeyClient<
                 expectedSignerId:
                   entry.expectedSignerId ?? options?.expectedSignerId,
               };
-
         try {
-          let result: VerificationResult;
-
-          if (publicKeys) {
-            const results = await MajikSignature.verifyFile(file, publicKeys, {
+          const result = await this.verifyFile(
+            file,
+            {
+              ...options,
               mimeType,
               expectedSignerId,
-              now: options?.now,
-            });
-            result = results[0];
-          } else {
-            const extracted = await MajikSignature.extractFrom(file, {
-              mimeType,
-            });
-            if (!extracted.length) {
-              return {
-                valid: false,
-                signerId: undefined,
-                contentHash: undefined,
-                timestamp: new Date().toISOString(),
-                reason: "No embedded signature found",
-                handler: undefined,
-                mimeType,
-                error: null,
-              };
-            }
-
-            const targetSig = options?.expectedSignerId
-              ? (extracted.find(
-                  (s) => s.signerId === options.expectedSignerId,
-                ) ?? extracted[0])
-              : extracted[0];
-
-            const results = await MajikSignature.verifyFile(
-              file,
-              targetSig.extractPublicKeys(),
-              {
-                expectedSignerId: targetSig.signerId,
-                mimeType: mimeType,
-              },
-            );
-            result = results[0];
-          }
-
-          if (result.contentHash) {
-            this._recordHistory(activeFingerprint, {
-              reference_id: result.contentHash,
-              historyType: HistoryTypes.VERIFY,
-              status: result.valid
-                ? HistoryStatuses.SUCCESS
-                : HistoryStatuses.FAILED,
-              source,
-              operation: {
-                digest: result.contentHash,
-                detached: false,
-                sealed: false,
-                tsa: false,
-              },
-              valid: result.valid,
-            });
-          }
-
-          return { ...result, handler: result.handler, mimeType, error: null };
+            },
+            source,
+          );
+          return {
+            ...result,
+            handler: result.handler,
+            mimeType: result.mimeType ?? mimeType,
+            error: null,
+          };
         } catch (err) {
           this._emit("error", err, { context: "batchVerifyFiles" });
           return {
             valid: false,
-            signerId: undefined,
-            contentHash: undefined,
+            signerId: "",
+            contentHash: "",
             timestamp: new Date().toISOString(),
             handler: undefined,
             mimeType,
             error: err instanceof Error ? err : new Error(String(err)),
+            reason: err instanceof Error ? err.message : String(err),
           };
         }
       }),
     );
   }
+
   // ── Signature Utilities ───────────────────────────────────────────────────
 
   /**
