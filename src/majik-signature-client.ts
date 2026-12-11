@@ -3820,7 +3820,7 @@ export class MajikSignatureClient extends MajikKeyClient<
   /** True only when an envelope contains an authentic V2-payload signature. */
   private _hasV2PayloadSignature(
     envelope: MajikSignatureEnvelopeV2 | null | undefined,
-  ): envelope is MajikSignatureEnvelopeV2 {
+  ): boolean {
     return !!envelope?.signatures.some(
       (signature) => signature.payloadVersion === 2,
     );
