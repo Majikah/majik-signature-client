@@ -2168,7 +2168,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
         first.mapBlob,
         files,
         [keyA],
-        { strict: true },
+        { protocolVersion: 1, strict: true },
       );
 
       expect(result.results).toHaveLength(2);
