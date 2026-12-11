@@ -4,7 +4,7 @@ This reference covers the V2-first public surface of `@majikah/majik-signature-c
 
 ## Runtime requirement
 
-Node.js **22.12.0 or newer** is required by the underlying Majik Signature 2.0.2 SDK.
+Node.js **22.12.0 or newer** is required by the underlying Majik Signature 2.1.0 SDK.
 
 ## Public types
 
@@ -140,17 +140,36 @@ Use the V2 envelope-specific accessors for crypto-agile key sets. Legacy-shaped 
 
 For V2 history, `SignatureOperation.digest` stores the raw digest and the optional `digestAlgorithm` and `digestEntry` fields preserve the hash namespace. Existing V1 records continue to use the historical untagged digest representation.
 
+## MJKSMAP batch and streaming
+
+The client defaults its batch/map workflows to the V2-native API in core SDK 2.1.0:
+
+| Method | Behavior |
+| --- | --- |
+| `readMjksMap(input)` | Normalize V1 JSON and V2 CBOR manifests to `MajikSignatureMapV2`. |
+| `signBatchDetached(files, options?)` | Create a V2 MJKSMAP or separate MJKSIG sidecars. |
+| `signBatchDetachedStream(files, options?)` | Sign exact one-shot sources sequentially with bounded-memory hashing, progress, and declared-length checks. |
+| `verifyMjksMap(map, files, options?)` | Verify V2 map entries with tagged multi-hash matching, tamper detection, relocation, and envelope integrity. |
+| `verifyMjksMapStream(map, files, options?)` | Verify exact one-shot sources using one pass per file and all registered manifest/signature hash algorithms. |
+| `cosignMjksMap(map, files, options?)` | Extend matching V2 entries by calling the core SDK's V2 detached-signing and immutable map/envelope APIs. |
+| `summarizeV2BatchVerification(results)` | Return aggregate counts for V2 verification outcomes. |
+
+Pass `protocolVersion: 1` for legacy batch signing and verification. V1 MJKSMAP imports are normalized to the V2 model when using the default V2 read/verify path; the source map is not rewritten unless it is explicitly serialized as V2.
+
+V2 batch verification accepts `key`, `contactId`, `address`, or algorithm-indexed `expectedSigners`. Full-envelope trusted verification requires a trusted key set for every signer. Selecting `expectedSignerId` verifies that signer against caller keys and may leave other co-signers checked against embedded keys; inspect nested `keySource` values. V2 streaming requires trusted signers unless `allowEmbeddedSigners: true` is explicitly selected.
+
 ## Legacy-only operations and upstream gaps
 
-The following APIs remain V1 compatibility operations until the core SDK provides corresponding V2 implementations:
+The following high-level workflows remain V1 compatibility operations because core SDK 2.1.0 does not expose their V2 equivalents:
 
-- `signBatchDetached()`, `signBatchDetachedStream()`, `verifyMjksMap()`, `verifyMjksMapStream()`, map co-signing, and map-order verification.
-- `verifyFileRevisions()` and `verifyFileRevisionsDetached()` for checking the bytes of every supplied historical revision. V2 `verifyFileChain()` checks the envelope's version-chain commitment and latest signed file.
-- `stripSignature()`. The client rejects V2 files rather than passing them to the V1 stripping path.
+- `verifyFileOrder()`, `verifyFileDetachedOrder()`, and `verifyMjksMapOrder()` signing-order verification.
+- `verifyFileRevisions()` and `verifyFileRevisionsDetached()` when verifying the bytes of every supplied historical revision. V2 `verifyFileChain()` checks version-chain commitments and latest-file integrity.
 
-The client-level `batchSignFiles()` helper fans out independent file-signing calls and defaults to V2. It is not an MJKSMAP batch format.
+V2 embedded signature removal is supported by `stripSignature()`, which delegates to the core SDK's format-aware `MajikSignatureEmbedV2.getUnsignedFileBytes()` operation.
 
-Generic algorithm-indexed contact-key persistence, backup migration, and contact key resolution are deferred until the separate `majik-contact` migration is complete.
+The client-level `batchSignFiles()` helper fans out independent file-signing calls and defaults to V2; it is not an MJKSMAP batch format.
+
+Generic algorithm-indexed contact-key persistence, backup migration, and contact key resolution remain deferred until the separate `majik-contact` migration is complete.
 
 ## Related documentation
 
