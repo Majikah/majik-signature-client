@@ -3752,9 +3752,12 @@ export class MajikSignatureClient extends MajikKeyClient<
   ): Promise<Blob> {
     try {
       if (await this.getV2Envelope(file, options)) {
-        throw new Error(
-          "V2 signature stripping is not yet exposed by the core SDK. Keep the original unsigned source bytes or use a V1 file for stripSignature().",
+        const unsigned = await MajikSignatureEmbedV2.getUnsignedFileBytes(
+          file,
+          { mimeType: options?.mimeType },
         );
+        const owned = Uint8Array.from(unsigned.bytes).buffer as ArrayBuffer;
+        return new Blob([owned], { type: unsigned.mimeType });
       }
       return await MajikSignature.stripFrom(file, options);
     } catch (err) {
