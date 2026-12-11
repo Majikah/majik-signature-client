@@ -2736,7 +2736,10 @@ export class MajikSignatureClient extends MajikKeyClient<
     keySource?: "caller" | "embedded";
   }> {
     try {
-      const publicKeys = await this._resolveSignerPublicKeys(options);
+      let publicKeys =
+        options?.contactId && !options?.key && options?.protocolVersion !== 1
+          ? null
+          : await this._resolveSignerPublicKeys(options);
       const protocolVersion = options?.protocolVersion;
       let v2ExtractionError: unknown;
 
@@ -2759,6 +2762,25 @@ export class MajikSignatureClient extends MajikKeyClient<
           );
           if (options?.key) {
             const signer = MajikSignatureCore.expectedSignerFromKey(options.key);
+            expectedSigners.set(signer.signerId, signer);
+          } else if (options?.contactId) {
+            const ownKey = this._keys.get(options.contactId);
+            const contact = this._contacts.getContact(options.contactId);
+            if (!ownKey?.hasSigningKeys && !contact) {
+              throw new Error(`No contact found for id "${options.contactId}"`);
+            }
+            const contactSignerId = ownKey?.fingerprint ?? contact!.fingerprint;
+            const contactSignature = v2Envelope.signatures.find(
+              (entry) => entry.signerId === (options?.expectedSignerId ?? contactSignerId),
+            );
+            if (!contactSignature) {
+              throw new Error(
+                `V2 envelope has no signature for trusted contact "${contactSignerId}"`,
+              );
+            }
+            const signer = ownKey?.hasSigningKeys
+              ? MajikSignatureCore.expectedSignerFromKey(ownKey, contactSignature.algorithms)
+              : this._expectedSignerV2FromContact(contact!, contactSignature.algorithms);
             expectedSigners.set(signer.signerId, signer);
           } else if (publicKeys) {
             const signer = this._legacyPublicKeysToExpectedSigner(publicKeys);
@@ -2855,6 +2877,9 @@ export class MajikSignatureClient extends MajikKeyClient<
       if (options?.protocolVersion === 2) {
         throw new Error("No V2 signature envelope was found in the supplied file");
       }
+      if (!publicKeys && options?.contactId) {
+        publicKeys = await this._resolveSignerPublicKeys(options);
+      }
 
       let result: VerifyResult;
       if (!extractedV1.length) {
@@ -2934,7 +2959,10 @@ export class MajikSignatureClient extends MajikKeyClient<
     keySource?: "caller" | "embedded";
   }> {
     try {
-      const publicKeys = await this._resolveSignerPublicKeys(options);
+      let publicKeys =
+        options?.contactId && !options?.key && options?.protocolVersion !== 1
+          ? null
+          : await this._resolveSignerPublicKeys(options);
       let v2Envelope: MajikSignatureEnvelopeV2 | undefined;
       const explicitV2 =
         options?.protocolVersion === 2 ||
@@ -2969,6 +2997,25 @@ export class MajikSignatureClient extends MajikKeyClient<
         );
         if (options?.key) {
           const signer = MajikSignatureCore.expectedSignerFromKey(options.key);
+          expectedSigners.set(signer.signerId, signer);
+        } else if (options?.contactId) {
+          const ownKey = this._keys.get(options.contactId);
+          const contact = this._contacts.getContact(options.contactId);
+          if (!ownKey?.hasSigningKeys && !contact) {
+            throw new Error(`No contact found for id "${options.contactId}"`);
+          }
+          const contactSignerId = ownKey?.fingerprint ?? contact!.fingerprint;
+          const contactSignature = v2Envelope.signatures.find(
+            (entry) => entry.signerId === (options?.expectedSignerId ?? contactSignerId),
+          );
+          if (!contactSignature) {
+            throw new Error(
+              `V2 envelope has no signature for trusted contact "${contactSignerId}"`,
+            );
+          }
+          const signer = ownKey?.hasSigningKeys
+            ? MajikSignatureCore.expectedSignerFromKey(ownKey, contactSignature.algorithms)
+            : this._expectedSignerV2FromContact(contact!, contactSignature.algorithms);
           expectedSigners.set(signer.signerId, signer);
         } else if (publicKeys) {
           const signer = this._legacyPublicKeysToExpectedSigner(publicKeys);
@@ -3037,6 +3084,9 @@ export class MajikSignatureClient extends MajikKeyClient<
 
       if (options?.protocolVersion === 2) {
         throw new Error("The supplied detached envelope does not contain V2-payload signatures");
+      }
+      if (!publicKeys && options?.contactId) {
+        publicKeys = await this._resolveSignerPublicKeys(options);
       }
       const resolvedEnvelope = await MajikSignatureEnvelope.from(envelope as EnvelopeInput);
       const firstSigJson = resolvedEnvelope.signatures[0];
