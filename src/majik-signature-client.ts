@@ -1991,6 +1991,9 @@ export class MajikSignatureClient extends MajikKeyClient<
       timestamp?: string;
       accountId?: string;
       validUntil?: string;
+      protocolVersion?: 1 | 2;
+      algorithms?: readonly KeyId[];
+      hashAlgorithm?: HashAlgorithmId;
     },
   ): Promise<{ signature: ClientSignatureRecord; serialized: string }> {
     const signature = await this.signContent(content, options);
@@ -2023,14 +2026,11 @@ export class MajikSignatureClient extends MajikKeyClient<
       expectedSignerId?: string;
       now?: Date;
     },
-  ): Promise<VerificationResult> {
+  ): Promise<VerifyResult> {
     if (!text?.trim())
       throw new Error("verifyText: text must be a non-empty string");
 
-    const sig =
-      typeof signature === "string"
-        ? MajikSignature.deserialize(signature)
-        : signature;
+    const sig = parseSignatureRecord(signature);
 
     return this.verifyContent(text, sig, options);
   }
@@ -2062,7 +2062,7 @@ export class MajikSignatureClient extends MajikKeyClient<
       now?: Date;
     },
     source: HistorySource = HistorySources.SYSTEM,
-  ): Promise<VerificationResult> {
+  ): Promise<VerifyResult> {
     if (!serializedSignature?.trim()) {
       throw new Error(
         "verifyDetached: serializedSignature must be a non-empty string",
@@ -2170,13 +2170,16 @@ export class MajikSignatureClient extends MajikKeyClient<
       validUntil?: string;
     },
     source: HistorySource = HistorySources.SYSTEM,
-  ): Promise<MajikSignature> {
+  ): Promise<ClientSignatureRecord> {
     const { signature } = await this.sign(
       content,
       {
         contentType: options?.contentType,
         timestamp: options?.timestamp,
         validUntil: options?.validUntil,
+        protocolVersion: options?.protocolVersion,
+        algorithms: options?.algorithms,
+        hashAlgorithm: options?.hashAlgorithm,
       },
       options?.accountId,
       source,
@@ -2459,7 +2462,7 @@ export class MajikSignatureClient extends MajikKeyClient<
       now?: Date;
     },
     source: HistorySource = HistorySources.SYSTEM,
-  ): Promise<VerificationResult> {
+  ): Promise<VerifyResult> {
     try {
       const publicKeys = await this._resolveSignerPublicKeys(options);
       return this.verify(
@@ -4480,6 +4483,55 @@ export class MajikSignatureClient extends MajikKeyClient<
       this._emit("error", err, { context: "verifyMjksMapOrder" });
       throw err;
     }
+  }
+
+  /**
+   * Convert the current contact-card public-key representation into the
+   * algorithm-indexed V2 trusted-signer contract. ML-KEM encryption material
+   * is intentionally excluded.
+   */
+  private _legacyPublicKeysToExpectedSigner(
+    publicKeys: MajikSignerPublicKeys,
+  ): ExpectedSignerV2 {
+    return {
+      signerId: publicKeys.signerId,
+      keys: [
+        {
+          id: "classic:ed25519" as KeyId,
+          publicKey: arrayToBase64(publicKeys.edPublicKey),
+        },
+        {
+          id: "pq:ml-dsa-87" as KeyId,
+          publicKey: arrayToBase64(publicKeys.mlDsaPublicKey),
+        },
+      ],
+    };
+  }
+
+  /** Convert a V2 trusted signer to the legacy V1 verification-key shape. */
+  private _expectedSignerV2ToLegacyPublicKeys(
+    signer: ExpectedSignerV2,
+  ): MajikSignerPublicKeys {
+    const ed = signer.keys.find((entry) => entry.id === "classic:ed25519");
+    const mlDsa = signer.keys.find((entry) => entry.id === "pq:ml-dsa-87");
+    if (!ed || !mlDsa) {
+      throw new TypeError(
+        "V1 verification requires both classic:ed25519 and pq:ml-dsa-87 public keys",
+      );
+    }
+    return {
+      signerId: signer.signerId,
+      edPublicKey: base64ToUint8Array(ed.publicKey),
+      mlDsaPublicKey: base64ToUint8Array(mlDsa.publicKey),
+    };
+  }
+
+  /** Expose the current V2 signer descriptor without changing the legacy helper. */
+  static expectedSignerV2FromKey(
+    key: MajikKey,
+    algorithms?: readonly KeyId[],
+  ): ExpectedSignerV2 {
+    return MajikSignatureCore.expectedSignerFromKey(key, algorithms);
   }
 
   // ── Private: Signer resolution ────────────────────────────────────────────
