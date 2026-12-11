@@ -81,7 +81,7 @@ if (verified.valid) {
 }
 ```
 
-For multi-signer files, pass all trusted participants through `expectedSigners`. When this list is supplied, every signer must be present in the trusted set unless `allowEmbeddedSigners: true` is explicitly enabled.
+For full-envelope trust verification, pass all trusted participants through `expectedSigners`. When a specific `expectedSignerId` is selected, that signer is checked against caller-supplied trusted keys while the remaining signatures are checked against their embedded keys for cryptographic and envelope integrity; their individual results retain `keySource: "embedded"`. Without a selected signer, every signer must be in the trusted set unless `allowEmbeddedSigners: true` is explicitly enabled.
 
 ```typescript
 const trustedSigners = [
