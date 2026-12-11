@@ -3081,6 +3081,49 @@ export class MajikSignatureClient extends MajikKeyClient<
     source: HistorySource = HistorySources.SYSTEM,
   ): Promise<VerifyResult[]> {
     try {
+      const v2Envelope = await this.getV2Envelope(file, options);
+      if (v2Envelope) {
+        const aggregate = await this.verifyFile(file, options, source);
+        const results = aggregate.fileVerification?.results ?? [];
+        if (!results.length) return [aggregate];
+        return results.map((entry) => {
+          const digest = entry.contentHash;
+          const hashReference = digest
+            ? `${digest.alg}:${digest.hash}`
+            : "";
+          if (digest) {
+            this._recordHistory(this.getActiveAccountKey()?.fingerprint, {
+              reference_id: hashReference,
+              historyType: HistoryTypes.VERIFY,
+              status: entry.valid ? HistoryStatuses.SUCCESS : HistoryStatuses.FAILED,
+              source,
+              operation: {
+                digest: hashReference,
+                detached: false,
+                sealed: v2Envelope.isSealed,
+                tsa: !!v2Envelope.signatures.find((sig) => sig.signerId === entry.signerId)?.hasTSA,
+              },
+              valid: entry.valid,
+            }).catch((err) => console.warn(err));
+          }
+          return {
+            valid: entry.valid,
+            signerId: entry.signerId ?? "",
+            contentHash: digest?.hash ?? "",
+            contentHashAlgorithm: digest?.alg,
+            contentHashEntry: digest,
+            algorithms: entry.algorithms,
+            timestamp: entry.timestamp ?? new Date().toISOString(),
+            contentType: entry.contentType,
+            expired: entry.expired,
+            reason: entry.reason,
+            signerLabel: entry.signerId
+              ? this.resolveSignerLabel(entry.signerId)
+              : undefined,
+          } satisfies VerifyResult;
+        });
+      }
+
       const signatures = await this.extractSignature(file, options);
       if (!signatures.length) {
         return [
@@ -3159,12 +3202,38 @@ export class MajikSignatureClient extends MajikKeyClient<
    */
   async verifyFileDetachedAllSignatures(
     file: FileLike,
-    envelope: EnvelopeInput,
+    envelope: EnvelopeInput | EnvelopeInputV2,
     source: HistorySource = HistorySources.SYSTEM,
     now?: Date,
   ): Promise<VerifyResult[]> {
     try {
-      const resolvedEnvelope = await MajikSignatureEnvelope.from(envelope);
+      const v2Result = await this.verifyFileDetached(
+        file,
+        envelope,
+        { protocolVersion: this._isV2EnvelopeInput(envelope) ? 2 : undefined, now },
+        source,
+      );
+      if (v2Result.fileVerification) {
+        const entries = v2Result.fileVerification.results;
+        if (!entries.length) return [v2Result];
+        return entries.map((entry) => ({
+          valid: entry.valid,
+          signerId: entry.signerId ?? "",
+          contentHash: entry.contentHash?.hash ?? "",
+          contentHashAlgorithm: entry.contentHash?.alg,
+          contentHashEntry: entry.contentHash,
+          algorithms: entry.algorithms,
+          timestamp: entry.timestamp ?? new Date().toISOString(),
+          contentType: entry.contentType,
+          expired: entry.expired,
+          reason: entry.reason,
+          signerLabel: entry.signerId
+            ? this.resolveSignerLabel(entry.signerId)
+            : undefined,
+        }));
+      }
+
+      const resolvedEnvelope = await MajikSignatureEnvelope.from(envelope as EnvelopeInput);
 
       const integrity = resolvedEnvelope.verifyAllowlistIntegrity();
       if (!integrity.valid) {
@@ -3464,6 +3533,11 @@ export class MajikSignatureClient extends MajikKeyClient<
     options?: { mimeType?: string },
   ): Promise<Blob> {
     try {
+      if (await this.getV2Envelope(file, options)) {
+        throw new Error(
+          "V2 signature stripping is not yet exposed by the core SDK. Keep the original unsigned source bytes or use a V1 file for stripSignature().",
+        );
+      }
       return await MajikSignature.stripFrom(file, options);
     } catch (err) {
       this._emit("error", err, { context: "stripSignature" });
@@ -5080,6 +5154,16 @@ export class MajikSignatureClient extends MajikKeyClient<
     trustedTsaSigner?: ExpectedSignerV2,
   ) {
     return signature.verifyTSA(trustedTsaSigner);
+  }
+
+  private _isV2EnvelopeInput(input: EnvelopeInput | EnvelopeInputV2): boolean {
+    return (
+      input instanceof MajikSignatureEnvelopeV2 ||
+      (typeof input === "object" &&
+        input !== null &&
+        "version" in input &&
+        (input as { version?: unknown }).version === 2)
+    );
   }
 
   /** Convert either supported signer descriptor into the V2 key-indexed form. */
