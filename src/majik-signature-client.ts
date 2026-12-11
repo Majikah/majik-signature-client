@@ -1904,12 +1904,16 @@ export class MajikSignatureClient extends MajikKeyClient<
       let verifyResult: VerifyResult;
 
       if (isV2SignatureRecord(sig)) {
+        const extractedSigner = sig.extractPublicKeys();
         const expectedSigner: ExpectedSignerV2 =
           publicKeys && "keys" in publicKeys
             ? publicKeys
             : publicKeys
               ? this._legacyPublicKeysToExpectedSigner(publicKeys)
-              : sig.extractPublicKeys();
+              : {
+                  ...extractedSigner,
+                  signerId: extractedSigner.signerId ?? sig.signerId ?? "",
+                };
         const result: VerificationResultV2 = await MajikSignatureCore.verify(
           content,
           sig,
@@ -1919,7 +1923,7 @@ export class MajikSignatureClient extends MajikKeyClient<
         const digest = result.contentHash ?? sig.contentHash.toJSON();
         verifyResult = {
           valid: result.valid,
-          signerId: result.signerId ?? sig.signerId,
+          signerId: result.signerId ?? sig.signerId ?? "",
           contentHash: digest.hash,
           contentHashAlgorithm: digest.alg,
           contentHashEntry: digest,
@@ -1929,9 +1933,10 @@ export class MajikSignatureClient extends MajikKeyClient<
           contentType: result.contentType ?? sig.contentType,
           expired: result.expired,
           reason: result.reason,
-          signerLabel: result.signerId?.trim()
-            ? this.resolveSignerLabel(result.signerId)
-            : undefined,
+          signerLabel:
+            (result.signerId ?? sig.signerId)?.trim()
+              ? this.resolveSignerLabel(result.signerId ?? sig.signerId ?? "")
+              : undefined,
         };
       } else {
         const keys: MajikSignerPublicKeys =
@@ -2634,10 +2639,10 @@ export class MajikSignatureClient extends MajikKeyClient<
     try {
       const publicKeys = await this._resolveSignerPublicKeys(options);
       const protocolVersion = options?.protocolVersion;
+      let v2ExtractionError: unknown;
 
       if (protocolVersion !== 1) {
         let v2Envelope: MajikSignatureEnvelopeV2 | null = null;
-        let v2ExtractionError: unknown;
         try {
           const extracted = await MajikSignatureCore.extractEnvelope(file, {
             mimeType: options?.mimeType,
@@ -3287,7 +3292,13 @@ export class MajikSignatureClient extends MajikKeyClient<
         });
       }
 
-      const signatures = await this.extractSignature(file, options);
+      const extractedSignatures = await this.extractSignature(file, options);
+      if (extractedSignatures.some(isV2SignatureRecord)) {
+        throw new Error(
+          "A V2 signature record was extracted without a V2 envelope. Refusing to verify it through the V1 path.",
+        );
+      }
+      const signatures = extractedSignatures as MajikSignature[];
       if (!signatures.length) {
         return [
           {
@@ -4165,16 +4176,17 @@ export class MajikSignatureClient extends MajikKeyClient<
         const signatories = await this.getAllSignatories(file, options);
         const issuer = await this.getIssuer(file, options);
         const seal = v2Envelope.getSealInfo();
+        const sealHash = seal?.hash?.toJSON();
         return {
           isMultiSig:
             v2Envelope.policy?.signers.mode === "allowlist",
           hasMultipleSignatories:
             (allowlist?.length ?? 0) > 1 || v2Envelope.signatures.length > 1,
           isSealed: v2Envelope.isSealed,
-          ...(seal
+          ...(seal && sealHash
             ? {
                 sealInfo: {
-                  sealHash: `${seal.hash.toJSON().alg}:${seal.hash.toJSON().hash}`,
+                  sealHash: `${sealHash.alg}:${sealHash.hash}`,
                   sealTimestamp: seal.timestamp!,
                   sealedBy: seal.sealedBy!,
                 },
