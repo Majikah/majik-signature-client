@@ -2674,7 +2674,8 @@ export class MajikSignatureClient extends MajikKeyClient<
           const fileVerification = await MajikSignatureCore.verifyFile(file, {
             expectedSigners: trustedSigners.length ? trustedSigners : undefined,
             allowEmbeddedSigners:
-              options?.allowEmbeddedSigners ?? trustedSigners.length === 0,
+              options?.allowEmbeddedSigners ??
+              (trustedSigners.length === 0 || !!options?.expectedSignerId),
             mimeType: options?.mimeType,
             now: options?.now,
           });
@@ -2886,7 +2887,8 @@ export class MajikSignatureClient extends MajikKeyClient<
           {
             expectedSigners: trustedSigners.length ? trustedSigners : undefined,
             allowEmbeddedSigners:
-              options?.allowEmbeddedSigners ?? trustedSigners.length === 0,
+              options?.allowEmbeddedSigners ??
+              (trustedSigners.length === 0 || !!options?.expectedSignerId),
             mimeType: options?.mimeType,
             now: options?.now,
           },
