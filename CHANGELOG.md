@@ -1,5 +1,35 @@
 # Changelog
 
+## 2.0.0 - 2026-12-11
+
+### Breaking changes
+
+- Make Majik Signature V2 the default for new content signatures, embedded file signatures, detached file signatures, and client-level file batches.
+- Make `verify()`, `verifyWithAccount()`, `verifyWithContact()`, and the content/file verification helpers asynchronous where V2 verification is involved. Callers must await verification results.
+- Return versioned V1/V2 signature-record unions from signing, parsing, and extraction APIs. The V2 record class is `MajikSignatureRecordV2`; the V1 record class is `MajikSignatureRecordV1`. The root `MajikSignature` export is the V2-first static facade, not a record instance.
+- Make `MajikSignatureClient.expectedSignerFromKey()` return an algorithm-indexed V2 signer descriptor. Use `expectedSignerV1FromKey()` for the fixed-field V1 descriptor.
+- Preserve V1 creation only through `protocolVersion: 1`; V1 records continue to parse and verify by their declared schema version.
+
+### Added
+
+- Add protocol-aware signature parsing and serialization dispatch without retrying a failed V2 verification as V1.
+- Add V2 trusted-signer construction from local `MajikKey` accounts and an interim bridge from the existing contact Ed25519 + ML-DSA-87 fields.
+- Add V2 embedded/detached file signing and verification, algorithm/hash selection, signer-policy support, envelope inspection, and full policy/version-chain/seal integrity results.
+- Add V2-native allowlist/signatory readers that preserve arbitrary key IDs.
+- Add V2 file-chain integrity dispatch through `verifyFileChain()`.
+- Add V2 SignRoom `signSessionFile()` / `verifySessionFile()` wrappers.
+- Add V2 TSA token issuance, attachment, and verification wrappers.
+- Move image-stamp inspection onto `@majikah/majik-signature/experimental/stamp`.
+- Preserve V2 tagged content hashes and their algorithms in sign/verify results and serialized history operations. Existing V1 history operations remain unchanged.
+- Align `@majikah/majik-key` to `^1.3.0` and `@majikah/majik-key-client` to `^1.0.0`.
+
+### Compatibility and current core-SDK boundaries
+
+- Keep V1 envelope and MJKSMAP batch/stream/order operations available as legacy compatibility APIs. V2-native MJKSMAP batch, streaming, co-sign, and order-verification operations are not present in core SDK 2.0.2.
+- Keep the supplied-prior-revision payload verifier V1-only. V2 file verification validates the version-chain commitment and latest signed bytes, but the core SDK does not yet expose verification of every supplied prior-revision file's bytes.
+- Keep `stripSignature()` V1-only; core SDK 2.0.2 does not expose a V2-aware strip operation.
+- Keep generic algorithm-indexed contact-key integration for the separate `majik-contact` migration. The temporary client bridge only uses the existing Ed25519 and ML-DSA-87 signature fields, never the ML-KEM encryption key.
+
 ## 1.6.0 - 2026-11-28
 
 - Align the client package version with the TypeScript and Rust Majik Signature 1.6.0 core releases.
@@ -12,4 +42,3 @@
 - Add adversarial tests for oversized batches, path traversal/control characters, normalized duplicate paths, malformed sources, oversized metadata, and invalid declared lengths.
 - Expand API documentation, correct README trust-boundary wording, and add the repository security policy.
 - Add tests for streaming map signing, trusted-key verification, relocation, progress, separate outputs, and trusted-key requirements.
-
