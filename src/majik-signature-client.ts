@@ -31,6 +31,7 @@ import {
   MajikSignatureEmbedV2,
   MajikSignatureSessionV2,
   MajikHash,
+  knownSignatureAlgorithms,
   normalizeToBytes,
 } from "@majikah/majik-signature";
 
@@ -117,7 +118,8 @@ import {
   MajikContactGroup,
   MajikContactGroupMeta,
   MajikContactMeta,
-  SerializedMajikContact,
+  SerializedMajikContactV1,
+  SerializedMajikContactV2,
 } from "@majikah/majik-contact";
 import { ClientStateManager } from "./core/client-state-manager";
 import {
@@ -285,7 +287,7 @@ export interface MajikSignatureClientJSON {
   /** Optional serialized own-account cache and ordering. */
   ownAccounts?: {
     /** Serialized owned-account contact records. */
-    accounts: SerializedMajikContact[];
+    accounts: Array<SerializedMajikContactV1 | SerializedMajikContactV2>;
     /** Account identifiers in active-account priority order. */
     order: string[];
   };
@@ -1334,10 +1336,9 @@ export class MajikSignatureClient extends MajikKeyClient<
    */
   async addContact(contact: MajikContact): Promise<void> {
     if (
-      !contact?.id ||
-      !contact?.publicKey ||
-      !contact?.fingerprint ||
-      !contact?.mlKey
+      !contact?.id?.trim() ||
+      !contact?.fingerprint?.trim() ||
+      contact.getPublicKeys().length === 0
     ) {
       throw new Error("Invalid contact — missing required fields");
     }
@@ -2078,9 +2079,9 @@ export class MajikSignatureClient extends MajikKeyClient<
   }
 
   /**
-   * Verify against a locally stored contact. Existing Ed25519 and ML-DSA
-   * contact fields are bridged to V2 ExpectedSignerV2 for the current
-   * algorithms; the contact schema itself is not mutated by this client.
+   * Verify against the trusted algorithm-indexed keys in a locally stored
+   * contact. V2 records request only their declared signature algorithms;
+   * V1 records retain the historical Ed25519 + ML-DSA-87 compatibility path.
    */
   async verifyWithContact(
     content: Uint8Array | string,
@@ -2109,13 +2110,29 @@ export class MajikSignatureClient extends MajikKeyClient<
       this._emit("verify", result);
       return result;
     }
-    if (!contact.edPublicKeyBase64 || !contact.mlDsaPublicKeyBase64) {
-      throw new Error(`Contact "${contactId}" has no signing public keys.`);
+
+    if (isV2SignatureRecord(sig)) {
+      return this.verify(
+        content,
+        sig,
+        this._expectedSignerV2FromContact(contact, sig.algorithms),
+        source,
+        now,
+      );
     }
+
+    const edPublicKey = contact.getPublicKeyBase64(KeyId.ED25519);
+    const mlDsaPublicKey = contact.getPublicKeyBase64(KeyId.ML_DSA_87);
+    if (!edPublicKey || !mlDsaPublicKey) {
+      throw new Error(
+        `Contact "${contactId}" does not contain the legacy V1 signing-key pair.`,
+      );
+    }
+
     const publicKeys: MajikSignerPublicKeys = {
       signerId: contact.fingerprint,
-      edPublicKey: base64ToUint8Array(contact.edPublicKeyBase64),
-      mlDsaPublicKey: base64ToUint8Array(contact.mlDsaPublicKeyBase64),
+      edPublicKey: base64ToUint8Array(edPublicKey),
+      mlDsaPublicKey: base64ToUint8Array(mlDsaPublicKey),
     };
     return this.verify(content, sig, publicKeys, source, now);
   }
@@ -2660,6 +2677,17 @@ export class MajikSignatureClient extends MajikKeyClient<
           options.key,
         );
         return this.verify(content, parsed, trustedSigner, source, options.now);
+      }
+      if (options?.contactId && isV2SignatureRecord(parsed)) {
+        const contact = this._contacts.getContact(options.contactId);
+        if (!contact) throw new Error(`No contact found for id "${options.contactId}"`);
+        return this.verify(
+          content,
+          parsed,
+          this._expectedSignerV2FromContact(contact, parsed.algorithms),
+          source,
+          options.now,
+        );
       }
       const publicKeys = await this._resolveSignerPublicKeys(options);
       return this.verify(
@@ -4012,19 +4040,16 @@ export class MajikSignatureClient extends MajikKeyClient<
   }
 
   /**
-   * Build V2 expected signers from local keys or the currently supported
-   * contact-card fields. Contact-derived results remain limited to the legacy
-   * Ed25519 + ML-DSA-87 fields pending generic contact key support.
+   * Build V2 expected signers from local keys or trusted contacts. Contact
+   * keys are selected only from algorithms registered as signature handlers;
+   * KEM, key-agreement, and wallet keys are never projected into a signer.
    */
   buildExpectedSignersV2(refs: readonly SignerRef[]): ExpectedSignerV2[] {
     return refs.map((ref) => {
       if ("contactId" in ref) {
-        const legacy = this._contactToExpectedSigner(ref.contactId);
-        return this._legacyPublicKeysToExpectedSigner({
-          signerId: legacy.signerId,
-          edPublicKey: base64ToUint8Array(legacy.edPublicKey),
-          mlDsaPublicKey: base64ToUint8Array(legacy.mlDsaPublicKey),
-        });
+        const contact = this._contacts.getContact(ref.contactId);
+        if (!contact) throw new Error(`Contact not found: "${ref.contactId}"`);
+        return this._expectedSignerV2FromContact(contact);
       }
       if ("keys" in ref) return ref;
       if (typeof (ref as ExpectedSigner).edPublicKey === "string") {
@@ -4032,6 +4057,33 @@ export class MajikSignatureClient extends MajikKeyClient<
       }
       return MajikSignatureCore.expectedSignerFromKey(ref as MajikKey);
     });
+  }
+
+  /**
+   * Build a V2 expected signer from a contact, preserving the requested
+   * algorithm set or selecting every locally registered signature algorithm
+   * present on the contact. Contact package key IDs remain the canonical
+   * source; unsupported/non-signature IDs are never selected implicitly.
+   */
+  private _expectedSignerV2FromContact(
+    contact: MajikContact,
+    algorithms?: readonly KeyId[],
+  ): ExpectedSignerV2 {
+    const selected = algorithms ?? knownSignatureAlgorithms().filter((id) => {
+      try {
+        return contact.hasPublicKey(id);
+      } catch {
+        return false;
+      }
+    });
+
+    if (selected.length === 0) {
+      throw new Error(
+        `Contact "${contact.id}" has no public keys for a supported signature algorithm.`,
+      );
+    }
+
+    return contact.toExpectedSignerV2(selected);
   }
 
   /** Return the V2 algorithm-indexed signer allowlist without legacy projection. */
@@ -5421,14 +5473,14 @@ export class MajikSignatureClient extends MajikKeyClient<
       if (ownKey?.hasSigningKeys) {
         signers.push(MajikSignatureCore.expectedSignerFromKey(ownKey));
       } else {
-        const publicKeys = await this._resolveSignerPublicKeys({
-          contactId: options.contactId,
-        });
-        if (publicKeys) signers.push(this._legacyPublicKeysToExpectedSigner(publicKeys));
+        const contact = this._contacts.getContact(options.contactId);
+        if (!contact) throw new Error(`No contact found for id "${options.contactId}"`);
+        signers.push(this._expectedSignerV2FromContact(contact));
       }
     } else if (options?.address) {
-      const publicKeys = await this._resolveSignerPublicKeys({ address: options.address });
-      if (publicKeys) signers.push(this._legacyPublicKeysToExpectedSigner(publicKeys));
+      const contact = await this._contacts.getContactByAddress(options.address);
+      if (!contact) throw new Error(`No contact found for public key "${options.address}"`);
+      signers.push(this._expectedSignerV2FromContact(contact));
     }
 
     const seen = new Set<string>();
