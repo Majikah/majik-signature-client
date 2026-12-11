@@ -21,9 +21,13 @@ import {
   BatchFileInput,
   BatchSignOptions,
   BatchVerifyInput,
-  MajikSignature,
+  MajikSignature as MajikSignatureCore,
+  MajikSignatureRecordV1 as MajikSignature,
+  MajikSignatureRecordV2,
   MajikSignatureEnvelope,
+  MajikSignatureEnvelopeV2,
   MajikSignatureMap,
+  MajikSignatureSessionV2,
   normalizeToBytes,
 } from "@majikah/majik-signature";
 
@@ -35,12 +39,18 @@ import type {
   StreamingBatchVerifyInput,
   EnvelopeInfo,
   EnvelopeInput,
+  EnvelopeInputV2,
   ExpectedSigner,
+  ExpectedSignerV2,
   FileLike,
   FileVerifyResult,
+  FileVerificationV2,
+  FileSignatureVerificationV2,
   MajikSignatureJSON,
+  MajikSignatureV2JSON,
   MajikSignerPublicKeys,
   MajikTimestamp,
+  MajikTimestampV2,
   MjksMapResolveStatus,
   SealInfo,
   SealVerificationResult,
@@ -49,9 +59,31 @@ import type {
   SignatoryInfo,
   SignatureOrderResult,
   SignOptions,
+  SignOptionsV2,
   VerificationResult,
+  VerificationResultV2,
+  HashAlgorithmId,
+  MajikHashJSON,
+  SignFileV2Options,
+  SignFileV2Result,
+  SignFileDetachedV2Result,
+  SessionFileSignOptionsV2,
+  SessionFileVerifyOptionsV2,
+  SessionFileVerificationResultV2,
+  MajikTSARequestV2,
+  SignTSAOptionsV2,
+  EnvelopePolicyOptionsV2,
+  FileVersionV2Input,
 } from "@majikah/majik-signature";
-import { base64ToUint8Array } from "./core/utils/utilities";
+import { MajikImageSignature } from "@majikah/majik-signature/experimental/stamp";
+import { arrayToBase64, base64ToUint8Array } from "./core/utils/utilities";
+import {
+  ClientSignatureRecord,
+  ClientSignatureJSON,
+  isV2SignatureRecord,
+  parseSignatureRecord,
+  signatureHashMetadata,
+} from "./core/signature/protocol";
 
 import { AppBackUpData, MAJIK_API_RESPONSE } from "./core/types";
 
@@ -115,6 +147,14 @@ import {
 } from "./core/log/core/enums";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
+
+export type MajikClientSignature = ClientSignatureRecord;
+export type MajikClientSignatureJSON = ClientSignatureJSON;
+export type ClientSignOptions = (SignOptions & SignOptionsV2) & {
+  /** Defaults to V2. Select V1 only when legacy wire compatibility is required. */
+  protocolVersion?: 1 | 2;
+};
+
 
 /**
  * Event names emitted by `MajikSignatureClient`.
@@ -180,11 +220,17 @@ export interface MajikSignatureClientConfig extends MajikKeyClientConfig {
  */
 export interface SignResult {
   /** Signature produced by the signing operation. */
-  signature: MajikSignature;
+  signature: ClientSignatureRecord;
+  /** Wire protocol version of the signature. */
+  protocolVersion: 1 | 2;
   /** Identifier of the signer associated with the signature. */
   signerId: string;
   /** Stable content digest protected by the signature. */
   contentHash: string;
+  /** Digest algorithm for V2 signatures. Undefined for legacy V1 records. */
+  contentHashAlgorithm?: HashAlgorithmId;
+  /** Algorithm-tagged V2 digest. Undefined for legacy V1 records. */
+  contentHashEntry?: MajikHashJSON;
   /** Timestamp associated with the signature. */
   timestamp: string;
   /** Optional content type associated with the signed payload. */
@@ -196,6 +242,12 @@ export interface SignResult {
  * signer can be resolved from the local contact directory.
  */
 export interface VerifyResult extends VerificationResult {
+  /** V2 digest algorithm, retained separately from the compatibility string digest. */
+  contentHashAlgorithm?: HashAlgorithmId;
+  /** Full algorithm-tagged V2 digest. */
+  contentHashEntry?: MajikHashJSON;
+  /** Algorithms used by the V2 record. */
+  algorithms?: readonly KeyId[];
   /** Optional human-readable signer label resolved from the contact directory. */
   signerLabel?: string;
 }
@@ -222,7 +274,7 @@ export interface MajikSignatureClientJSON {
  * A reference may be an owned `MajikKey`, an `ExpectedSigner`, or a contact
  * identifier resolved through the local directory.
  */
-export type SignerRef = MajikKey | ExpectedSigner | { contactId: string };
+export type SignerRef = MajikKey | ExpectedSigner | ExpectedSignerV2 | { contactId: string };
 
 /**
  *  Accepted input forms for MJKS map operations.
