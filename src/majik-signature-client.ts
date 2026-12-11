@@ -1839,7 +1839,7 @@ export class MajikSignatureClient extends MajikKeyClient<
             status: HistoryStatuses.SUCCESS,
             source,
             operation: {
-              digest: hash.historyReference,
+              ...hash.historyOperation,
               detached: false,
               sealed: false,
               tsa: false,
@@ -2404,7 +2404,7 @@ export class MajikSignatureClient extends MajikKeyClient<
         status: HistoryStatuses.SUCCESS,
         source,
         operation: {
-          digest: hash.historyReference,
+          ...hash.historyOperation,
           detached: false,
           sealed: false,
           tsa: false,
@@ -2527,7 +2527,7 @@ export class MajikSignatureClient extends MajikKeyClient<
           status: HistoryStatuses.SUCCESS,
           source,
           operation: {
-            digest: hash.historyReference,
+            ...hash.historyOperation,
             detached: true,
             sealed: false,
             tsa: !!options?.tsa,
