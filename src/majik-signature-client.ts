@@ -4119,13 +4119,12 @@ export class MajikSignatureClient extends MajikKeyClient<
     contact: MajikContact,
     algorithms?: readonly KeyId[],
   ): ExpectedSignerV2 {
-    const selected = algorithms ?? knownSignatureAlgorithms().filter((id) => {
-      try {
-        return contact.hasPublicKey(id);
-      } catch {
-        return false;
-      }
-    });
+    const availableSignatureIds: KeyId[] = knownSignatureAlgorithms().map(
+      (handler) => handler.keyId,
+    );
+    const selected: readonly KeyId[] =
+      algorithms ??
+      availableSignatureIds.filter((id) => contact.hasPublicKey(id));
 
     if (selected.length === 0) {
       throw new Error(
