@@ -224,6 +224,7 @@ const signed = await client.signBatchDetachedStream(
     mimeType: file.blob.type,
   })),
   {
+    protocolVersion: 1,
     mode: "map",
     continueOnError: true,
     onProgress(progress) {
@@ -237,7 +238,7 @@ if (signed.mode === "map") {
 }
 ```
 
-Streaming MJKSMAP verification requires a trusted key, contact, or address. Files are consumed sequentially, and these detached batch APIs operate on the exact canonical bytes supplied; they do not strip embedded signatures or rewrite files.
+Legacy V1 streaming MJKSMAP verification requires `protocolVersion: 1` and a trusted key, contact, or address. Files are consumed sequentially, and these detached batch APIs operate on the exact canonical bytes supplied; they do not strip embedded signatures or rewrite files.
 
 The client applies preflight limits before consuming a stream: up to 10,000 files, manifest paths up to 4,096 UTF-16 code units, MIME metadata up to 1,024 code units, and non-negative safe-integer byte limits. The core SDK remains responsible for MJKSMAP/MJKSIG parsing, envelope validation, cryptographic checks, and stream hashing.
 
