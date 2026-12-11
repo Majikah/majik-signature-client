@@ -1989,13 +1989,11 @@ export class MajikSignatureClient extends MajikKeyClient<
         `Account "${accountId}" has no signing public keys. Re-import via importAccountFromMnemonicBackup() to enable verification.`,
       );
     }
-    return this.verify(
-      content,
-      signature,
-      MajikSignature.publicKeysFromMajikKey(key),
-      source,
-      now,
-    );
+    const parsed = parseSignatureRecord(signature);
+    const trustedKeys = isV2SignatureRecord(parsed)
+      ? MajikSignatureCore.expectedSignerFromKey(key)
+      : MajikSignature.publicKeysFromMajikKey(key);
+    return this.verify(content, parsed, trustedKeys, source, now);
   }
 
   /**
@@ -3117,6 +3115,11 @@ export class MajikSignatureClient extends MajikKeyClient<
    * @returns The result of the verify file revisions operation (`Promise<ReturnType<typeof MajikSignature.verifyFileRevisions>>`).
    * @throws {Error} When validation fails, required local data is unavailable, or the underlying operation cannot be completed.
    */
+  /**
+   * Verify historical revision payloads for legacy V1 revision chains only.
+   * V2 version-chain commitments are checked by verifyFileChain(); complete
+   * V2 prior-revision byte verification awaits the corresponding core API.
+   */
   async verifyFileRevisions(
     finalFile: FileLike,
     revisions: FileLike[],
@@ -3762,6 +3765,7 @@ export class MajikSignatureClient extends MajikKeyClient<
       signerId: string;
       algorithms: readonly KeyId[];
       contentHash: MajikHashJSON;
+      keys: readonly { id: KeyId; publicKey: string }[];
       timestamp: string;
       hasTSA: boolean;
     }>;
@@ -3781,6 +3785,7 @@ export class MajikSignatureClient extends MajikKeyClient<
         signerId: signature.signerId,
         algorithms: signature.algorithms,
         contentHash: signature.contentHash.toJSON(),
+        keys: signature.keys.map((key) => ({ ...key })),
         timestamp: signature.timestamp,
         hasTSA: signature.hasTSA,
       })),
@@ -4629,6 +4634,11 @@ export class MajikSignatureClient extends MajikKeyClient<
    * @param options - Optional operation-specific settings.
    * @param source - History source recorded for the operation.
    * @returns The result of the sign batch detached operation (`ReturnType<typeof MajikSignature.signBatchDetached>`).
+   */
+  /**
+   * Legacy V1 MJKSMAP detached batch signing. The current 2.0.2 core SDK does
+   * not expose V2-native map/batch operations; this method remains explicitly
+   * V1 until those APIs are available upstream.
    */
   async signBatchDetached(
     files: BatchFileInput[],
