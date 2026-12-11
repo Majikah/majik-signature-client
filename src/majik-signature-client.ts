@@ -3135,7 +3135,10 @@ export class MajikSignatureClient extends MajikKeyClient<
     },
   ): Promise<ReturnType<typeof MajikSignature.verifyFileRevisions>> {
     try {
-      if (await this.getV2Envelope(finalFile, { mimeType: options?.mimeType })) {
+      if (
+        options?.protocolVersion !== 1 &&
+        await this.getV2Envelope(finalFile, { mimeType: options?.mimeType })
+      ) {
         throw new Error(
           "The core SDK does not yet expose a V2 prior-revision payload verifier. Use verifyFileChain() for V2 envelope version-chain and latest-file integrity, or protocolVersion: 1 for legacy files.",
         );
@@ -3169,6 +3172,7 @@ export class MajikSignatureClient extends MajikKeyClient<
     revisions: FileLike[],
     envelope: EnvelopeInput,
     options?: {
+      protocolVersion?: 1 | 2;
       mimeType?: string;
       now?: Date;
       resolvePublicKeys?: (
@@ -3178,8 +3182,8 @@ export class MajikSignatureClient extends MajikKeyClient<
   ): Promise<Awaited<ReturnType<typeof MajikSignature.verifyFileRevisionsDetached>>> {
     try {
       if (options?.protocolVersion !== 1) {
-        const detection = await this.verifyFileDetached(file, envelope, {
-          protocolVersion: 2,
+        const detection = await this.verifyFileDetached(finalFile, envelope, {
+          protocolVersion: options?.protocolVersion,
           mimeType: options?.mimeType,
           now: options?.now,
         });
