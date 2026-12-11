@@ -13,7 +13,7 @@
 ### Added
 
 - Add protocol-aware signature parsing and serialization dispatch without retrying a failed V2 verification as V1.
-- Add V2 trusted-signer construction from local `MajikKey` accounts and an interim bridge from the existing contact Ed25519 + ML-DSA-87 fields.
+- Add V2 trusted-signer construction from local `MajikKey` accounts and generic algorithm-indexed Majik Contact V2 keys, while preserving the V1 contact verification path.
 - Add V2 embedded/detached file signing and verification, algorithm/hash selection, signer-policy support, envelope inspection, and full policy/version-chain/seal integrity results.
 - Add V2-native allowlist/signatory readers that preserve arbitrary key IDs.
 - Add V2 file-chain integrity dispatch through `verifyFileChain()`.
@@ -21,9 +21,13 @@
 - Add V2 TSA token issuance, attachment, and verification wrappers.
 - Move image-stamp inspection onto `@majikah/majik-signature/experimental/stamp`.
 - Preserve V2 tagged content hashes and their algorithms in sign/verify results and serialized history operations. Existing V1 history operations remain unchanged.
-- Align `@majikah/majik-key` to `^1.3.0` and `@majikah/majik-key-client` to `^1.0.0`.
-- Upgrade `@majikah/majik-signature` to `^2.1.0` and use the newly published V2 batch/map APIs.
+- Align `@majikah/majik-key` to `^1.4.0`, `@majikah/majik-key-client` to `^1.1.0`, and `@majikah/majik-contact` to `^1.0.0`.
+- Upgrade `@majikah/majik-signature` to `^2.1.1` and use the V2 batch/map APIs.
 - Make buffered/streaming MJKSMAP signing and verification V2-default, preserving V1 via `protocolVersion: 1`.
+- Normalize imported V1 and V2 contact cards through Majik Contact 1.0.0; emit V2 contact cards for JSON/compressed exports and V2 indexed records for persistence and backups.
+- Migrate persisted V1 contacts to V2 during hydration while preserving identity and all known/future indexed public keys.
+- Resolve trusted V2 contact signers from only the algorithms declared by a signature or the registered signature algorithms present on the contact; never use KEM, key-agreement, or wallet keys for signature verification.
+- Add an integration test for the desktop MajikBytes PNG invite path using `test/fixtures/sample-contact-card.png`, including V1 import, V2 conversion, compressed re-import, and backup restoration.
 - Import legacy V1 MJKSMAP manifests into the V2 runtime and serialize new maps in the V2 CBOR container.
 - Add V2 map co-signing orchestration using core detached-signing and immutable envelope/map APIs.
 - Add V2 embedded-envelope stripping through `MajikSignatureEmbedV2.getUnsignedFileBytes()`.
@@ -32,10 +36,10 @@
 
 ### Compatibility and current core-SDK boundaries
 
-- Keep V1 envelope and MJKSMAP batch/stream/order operations available as legacy compatibility APIs. V2 batch and map workflows now use core SDK 2.1.0; V2 signing-order helpers remain V1-only.
+- Keep V1 envelope and MJKSMAP batch/stream/order operations available as legacy compatibility APIs. V2 batch and map workflows use core SDK 2.1.1; V2 signing-order helpers remain V1-only.
 - Keep the supplied-prior-revision payload verifier V1-only. V2 file verification validates the version-chain commitment and latest signed bytes, but the core SDK does not yet expose verification of every supplied prior-revision file's bytes.
 - Delegate V2 `stripSignature()` to the core SDK's format-aware unsigned-byte extraction API.
-- Keep generic algorithm-indexed contact-key integration for the separate `majik-contact` migration. The temporary client bridge only uses the existing Ed25519 and ML-DSA-87 signature fields, never the ML-KEM encryption key.
+- Preserve V1 contacts and signatures through Contact V1-to-V2 normalization and the legacy Ed25519 + ML-DSA-87 V1 verification path. Generic V2 contact verification selects only registered signature algorithms and excludes ML-KEM, key-agreement, and wallet keys.
 
 ## 1.6.0 - 2026-11-28
 
