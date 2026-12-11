@@ -3972,7 +3972,9 @@ export class MajikSignatureClient extends MajikKeyClient<
       }
   > {
     return this._withSigningKey(options?.accountId, "seal", async (key) => {
-      const protocolVersion = options?.protocolVersion ?? 2;
+      const protocolVersion =
+        options?.protocolVersion ??
+        (await this.getV2Envelope(file, options) ? 2 : 1);
       let sealResult:
         | Awaited<ReturnType<typeof MajikSignature.seal>>
         | {
@@ -4053,10 +4055,8 @@ export class MajikSignatureClient extends MajikKeyClient<
   ): Promise<SealVerificationResult | ReturnType<MajikSignatureEnvelopeV2["verifySeal"]>> {
     try {
       if (options?.protocolVersion !== 1) {
-        const extracted = await MajikSignatureCore.extractEnvelope(file, {
-          mimeType: options?.mimeType,
-        });
-        if (extracted.envelope) return extracted.envelope.verifySeal();
+        const envelope = await this.getV2Envelope(file, options);
+        if (envelope) return envelope.verifySeal();
         if (options?.protocolVersion === 2) {
           return { valid: false, reason: "No V2 envelope is present" };
         }
@@ -4077,9 +4077,14 @@ export class MajikSignatureClient extends MajikKeyClient<
    */
   async getSealInfo(
     file: FileLike,
-    options?: { mimeType?: string },
-  ): Promise<SealInfo | null> {
+    options?: { protocolVersion?: 1 | 2; mimeType?: string },
+  ): Promise<SealInfo | ReturnType<MajikSignatureEnvelopeV2["getSealInfo"]> | null> {
     try {
+      if (options?.protocolVersion !== 1) {
+        const envelope = await this.getV2Envelope(file, options);
+        if (envelope) return envelope.getSealInfo();
+        if (options?.protocolVersion === 2) return null;
+      }
       return MajikSignature.getSealInfo(file, options);
     } catch (err) {
       this._emit("error", err, { context: "getSealInfo" });
@@ -4096,9 +4101,14 @@ export class MajikSignatureClient extends MajikKeyClient<
    */
   async isSealed(
     file: FileLike,
-    options?: { mimeType?: string },
+    options?: { protocolVersion?: 1 | 2; mimeType?: string },
   ): Promise<boolean> {
     try {
+      if (options?.protocolVersion !== 1) {
+        const envelope = await this.getV2Envelope(file, options);
+        if (envelope) return envelope.isSealed;
+        if (options?.protocolVersion === 2) return false;
+      }
       return MajikSignature.isSealed(file, options);
     } catch (err) {
       this._emit("error", err, { context: "isSealed" });
