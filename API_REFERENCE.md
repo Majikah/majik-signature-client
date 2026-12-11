@@ -4,7 +4,7 @@ This reference covers the V2-first public surface of `@majikah/majik-signature-c
 
 ## Runtime requirement
 
-Node.js **22.12.0 or newer** is required by the underlying Majik Signature 2.1.0 SDK.
+Node.js **22.12.0 or newer** is required by the underlying Majik Signature 2.1.1 SDK.
 
 ## Public types
 
@@ -51,7 +51,7 @@ The parser uses the record's declared version. A failed V2 verification is not r
 
 `client.getExpectedSignerV2(accountId?, algorithms?)` resolves a local stored account to an `ExpectedSignerV2`.
 
-`client.buildExpectedSignersV2(refs)` resolves local keys and the currently persisted contact key fields. Contact resolution is temporarily limited to Ed25519 and ML-DSA-87 until the separate contact-schema migration is integrated.
+`client.buildExpectedSignersV2(refs)` resolves local keys and contacts. For contacts, it selects only present algorithms registered as signature handlers; KEM, key-agreement, and wallet keys are excluded.
 
 ## Content signatures
 
@@ -63,7 +63,7 @@ The parser uses the record's declared version. A failed V2 verification is not r
 | `signAndSerialize(content, options?, accountId?)` | Sign and return the record plus its serialized transport string. |
 | `verify(content, signature, trustedKeys?, source?, now?)` | Asynchronous version-aware verification. |
 | `verifyWithAccount(content, signature, accountId, source?, now?)` | Verify using a local account's public keys. |
-| `verifyWithContact(content, signature, contactId, source?, now?)` | Verify against the contact's currently stored signing keys. |
+| `verifyWithContact(content, signature, contactId, source?, now?)` | Verify V2 records against the contact's indexed keys for the algorithms declared by the signature; preserve the legacy V1 signing-key path for V1 records. |
 | `verifyBatch(content, signatures, trustedKeys?, source?, now?)` | Verify a list of records and preserve input order. |
 | `deserializeSignature(serialized)` | Parse a V1 or V2 record using its declared version. |
 | `getSignatureMetadata(serialized)` | Read record version, signer, timestamp, content type, and tagged digest metadata. |
@@ -142,7 +142,7 @@ For V2 history, `SignatureOperation.digest` stores the raw digest and the option
 
 ## MJKSMAP batch and streaming
 
-The client defaults its batch/map workflows to the V2-native API in core SDK 2.1.0:
+The client defaults its batch/map workflows to the V2-native API in core SDK 2.1.1:
 
 | Method | Behavior |
 | --- | --- |
@@ -160,7 +160,7 @@ V2 batch verification accepts `key`, `contactId`, `address`, or algorithm-indexe
 
 ## Legacy-only operations and upstream gaps
 
-The following high-level workflows remain V1 compatibility operations because core SDK 2.1.0 does not expose their V2 equivalents:
+The following high-level workflows remain V1 compatibility operations because core SDK 2.1.1 does not expose their V2 equivalents:
 
 - `verifyFileOrder()`, `verifyFileDetachedOrder()`, and `verifyMjksMapOrder()` signing-order verification.
 - `verifyFileRevisions()` and `verifyFileRevisionsDetached()` when verifying the bytes of every supplied historical revision. V2 `verifyFileChain()` checks version-chain commitments and latest-file integrity.
@@ -169,7 +169,7 @@ V2 embedded signature removal is supported by `stripSignature()`, which delegate
 
 The client-level `batchSignFiles()` helper fans out independent file-signing calls and defaults to V2; it is not an MJKSMAP batch format.
 
-Generic algorithm-indexed contact-key persistence, backup migration, and contact key resolution remain deferred until the separate `majik-contact` migration is complete.
+Contact JSON and compressed-card imports accept V1 and V2 formats and normalize both to V2. Contact storage hydration upgrades legacy V1 records; new writes, exports, and backups use the indexed V2 schema. The desktop MajikBytes PNG import remains an application/UI concern: decode the PNG to its invite string, then pass that string to `importContactFromString()`.
 
 ## Related documentation
 
