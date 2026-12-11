@@ -22,14 +22,19 @@
 - Move image-stamp inspection onto `@majikah/majik-signature/experimental/stamp`.
 - Preserve V2 tagged content hashes and their algorithms in sign/verify results and serialized history operations. Existing V1 history operations remain unchanged.
 - Align `@majikah/majik-key` to `^1.3.0` and `@majikah/majik-key-client` to `^1.0.0`.
+- Upgrade `@majikah/majik-signature` to `^2.1.0` and use the newly published V2 batch/map APIs.
+- Make buffered/streaming MJKSMAP signing and verification V2-default, preserving V1 via `protocolVersion: 1`.
+- Import legacy V1 MJKSMAP manifests into the V2 runtime and serialize new maps in the V2 CBOR container.
+- Add V2 map co-signing orchestration using core detached-signing and immutable envelope/map APIs.
+- Add V2 embedded-envelope stripping through `MajikSignatureEmbedV2.getUnsignedFileBytes()`.
 - Require Node.js `>=22.12.0`, matching the core signature SDK's published engine requirement.
 - Add a dedicated V2-first `API_REFERENCE.md` and publish the relevant client types from the package root.
 
 ### Compatibility and current core-SDK boundaries
 
-- Keep V1 envelope and MJKSMAP batch/stream/order operations available as legacy compatibility APIs. V2-native MJKSMAP batch, streaming, co-sign, and order-verification operations are not present in core SDK 2.0.2.
+- Keep V1 envelope and MJKSMAP batch/stream/order operations available as legacy compatibility APIs. V2 batch and map workflows now use core SDK 2.1.0; V2 signing-order helpers remain V1-only.
 - Keep the supplied-prior-revision payload verifier V1-only. V2 file verification validates the version-chain commitment and latest signed bytes, but the core SDK does not yet expose verification of every supplied prior-revision file's bytes.
-- Keep `stripSignature()` V1-only; core SDK 2.0.2 does not expose a V2-aware strip operation.
+- Delegate V2 `stripSignature()` to the core SDK's format-aware unsigned-byte extraction API.
 - Keep generic algorithm-indexed contact-key integration for the separate `majik-contact` migration. The temporary client bridge only uses the existing Ed25519 and ML-DSA-87 signature fields, never the ML-KEM encryption key.
 
 ## 1.6.0 - 2026-11-28
