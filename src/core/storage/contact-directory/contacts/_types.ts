@@ -1,5 +1,12 @@
-import { SerializedMajikContact } from "@majikah/majik-contact";
-import { MajikStorageAdapter } from "../../storage-adapter";
+import type {
+  SerializedMajikContactV1,
+  SerializedMajikContactV2,
+} from "@majikah/majik-contact";
+import type { MajikStorageAdapter } from "../../storage-adapter";
+
+export type SerializedContactRecord =
+  | SerializedMajikContactV1
+  | SerializedMajikContactV2;
 
 export type MajikContactStorageAdapter =
-  MajikStorageAdapter<SerializedMajikContact>;
+  MajikStorageAdapter<SerializedContactRecord>;

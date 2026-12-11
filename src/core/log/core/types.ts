@@ -1,4 +1,5 @@
 import { MajikFileJSON } from "@majikah/majik-file";
+import type { HashAlgorithmId, MajikHashJSON } from "@majikah/majik-signature";
 import {
   LogType,
   HistoryType,
@@ -82,7 +83,12 @@ export interface BaseHistoryEntry<
 }
 
 export interface SignatureOperation {
+  /** Raw digest value. For V2, digestAlgorithm/digestEntry preserve its namespace. */
   digest: string;
+  /** Algorithm identifier for V2 digests; omitted for legacy V1 history. */
+  digestAlgorithm?: HashAlgorithmId;
+  /** Complete algorithm-tagged V2 digest, retained for lossless round-trips. */
+  digestEntry?: MajikHashJSON;
   detached: boolean;
   sealed: boolean;
   tsa: boolean;

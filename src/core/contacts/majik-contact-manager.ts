@@ -1,6 +1,8 @@
 import {
   MajikContact,
-  MajikContactCard,
+  MajikContactCardV1,
+  MajikContactCardV2,
+  normalizeMajikContactCard,
   MajikContactData,
   MajikContactGroup,
   MajikContactGroupMeta,
@@ -11,7 +13,6 @@ import { MAJIK_API_RESPONSE } from "../types";
 import { MajikContactManagerError } from "./errors";
 import { MajikContactManagerJSON } from "./types";
 import {
-  arrayBufferToBase64,
   arrayToBase64,
   base64ToArrayBuffer,
 } from "../utils/utilities";
@@ -102,20 +103,23 @@ export class MajikContactManager {
 
     for (const item of serializedContacts) {
       try {
-        const raw = base64ToArrayBuffer(item.publicKeyBase64);
-        const publicKey = { raw: new Uint8Array(raw) };
+        // fromJSON accepts unversioned V1 and schemaVersion 2 records. Its
+        // runtime model is always algorithm-indexed, preserving unknown keys.
+        const contact = MajikContact.fromJSON(item);
 
-        const contact = MajikContact.create(
-          item.id,
-          publicKey,
-          item.mlKey,
-          item.fingerprint,
-          item.meta,
-          item.edPublicKeyBase64,
-          item.mlDsaPublicKeyBase64,
-        );
-        // Use the internal map directly to avoid addContact's duplicate-check
-        // (re-hydrating from persisted state, not user-facing add)
+        // Upgrade legacy persisted records in place after successful parsing.
+        if (!("schemaVersion" in item) || item.schemaVersion !== 2) {
+          try {
+            await this._contactAdapter.save(await contact.toJSON());
+          } catch (migrationError) {
+            console.warn(
+              `MajikContactManager.hydrate: could not persist V2 migration for contact "${item?.id}":`,
+              migrationError,
+            );
+          }
+        }
+
+        // Use the internal map directly to avoid addContact's duplicate-check.
         this.directory["contacts"].set(contact.id, contact);
         this.directory["fingerprintMap"].set(contact.fingerprint, contact.id);
       } catch (err) {
@@ -551,25 +555,7 @@ export class MajikContactManager {
     const contact = this.getContact(contactId);
     if (!contact) return null;
 
-    const anyPub = contact.publicKey;
-
-    const publicKeyBase64 = arrayBufferToBase64(
-      anyPub.raw.buffer as ArrayBuffer,
-    );
-
-    return JSON.stringify(
-      {
-        id: contact.id,
-        label: contact.meta?.label || "",
-        publicKey: publicKeyBase64,
-        fingerprint: contact.fingerprint,
-        mlKey: contact.mlKey,
-        edPublicKeyBase64: contact.edPublicKeyBase64,
-        mlDsaPublicKeyBase64: contact.mlDsaPublicKeyBase64,
-      } satisfies MajikContactCard,
-      null,
-      2,
-    );
+    return JSON.stringify(await contact.toContactCard(), null, 2);
   }
 
   async exportContactAsString(contactId: string): Promise<string | null> {
@@ -580,25 +566,7 @@ export class MajikContactManager {
 
   async importContactFromJSON(jsonStr: string): Promise<MAJIK_API_RESPONSE> {
     try {
-      const data: MajikContactCard = JSON.parse(jsonStr);
-      if (!data.id || !data.publicKey || !data.fingerprint) {
-        return { success: false, message: "Invalid contact JSON" };
-      }
-
-      const rawBuffer = base64ToArrayBuffer(data.publicKey as string);
-
-      const publicKey = { raw: new Uint8Array(rawBuffer) };
-
-      const contact = new MajikContact({
-        id: data.id,
-        publicKey,
-        fingerprint: data.fingerprint,
-        meta: { label: data.label },
-        mlKey: data.mlKey,
-        edPublicKeyBase64: data.edPublicKeyBase64,
-        mlDsaPublicKeyBase64: data.mlDsaPublicKeyBase64,
-      });
-
+      const contact = this.contactFromCard(JSON.parse(jsonStr) as unknown);
       await this.addContact(contact);
       return { success: true, message: "Contact imported successfully" };
     } catch (err) {
@@ -625,51 +593,40 @@ export class MajikContactManager {
   }
 
   async exportContactCompressed(contact: MajikContact): Promise<string> {
-    const anyPub = contact.publicKey;
-
-    const publicKeyBase64 = arrayBufferToBase64(
-      anyPub.raw.buffer as ArrayBuffer,
-    );
-
-    const jsonObj: MajikContactCard = {
-      id: contact.id,
-      label: contact.meta?.label || "",
-      publicKey: publicKeyBase64,
-      fingerprint: contact.fingerprint,
-      mlKey: contact.mlKey,
-      edPublicKeyBase64: contact.edPublicKeyBase64,
-      mlDsaPublicKeyBase64: contact.mlDsaPublicKeyBase64,
-    };
-
+    const card = await contact.toContactCard();
     const compressed = gzipSync(
-      new TextEncoder().encode(JSON.stringify(jsonObj)),
+      new TextEncoder().encode(JSON.stringify(card)),
     );
     return arrayToBase64(compressed);
   }
 
   async importContactCompressed(base64Str: string): Promise<MajikContact> {
+    if (!base64Str?.trim()) throw new Error("Invalid contact string");
     const compressed = base64ToArrayBuffer(base64Str);
-    const jsonStr = new TextDecoder().decode(
+    const jsonStr = new TextDecoder("utf-8", { fatal: true }).decode(
       gunzipSync(new Uint8Array(compressed)),
     );
-    const data: MajikContactCard = JSON.parse(jsonStr);
+    return this.contactFromCard(JSON.parse(jsonStr) as unknown);
+  }
 
-    const rawBuffer = base64ToArrayBuffer(data.publicKey as string);
-
-    const publicKey = { raw: new Uint8Array(rawBuffer) };
-
-    if (!data?.id || !publicKey || !data?.fingerprint || !data?.mlKey) {
-      throw new Error("Invalid contact JSON");
-    }
+  /**
+   * Parse a V1 or V2 contact card into the canonical algorithm-indexed
+   * MajikContact runtime model. Legacy flat fields are normalized by the
+   * contact package and never become an independent source of truth.
+   */
+  private contactFromCard(input: unknown): MajikContact {
+    const card = normalizeMajikContactCard(
+      input as MajikContactCardV1 | MajikContactCardV2,
+    );
 
     return new MajikContact({
-      id: data.id,
-      publicKey,
-      fingerprint: data.fingerprint,
-      meta: { label: data.label },
-      mlKey: data.mlKey,
-      edPublicKeyBase64: data.edPublicKeyBase64,
-      mlDsaPublicKeyBase64: data.mlDsaPublicKeyBase64,
+      id: card.id,
+      fingerprint: card.fingerprint,
+      meta: { label: card.label },
+      keys: card.keys.map(({ id, publicKey }) => ({
+        id,
+        publicKey: new Uint8Array(base64ToArrayBuffer(publicKey)),
+      })),
     });
   }
 

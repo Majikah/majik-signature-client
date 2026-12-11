@@ -1,8 +1,8 @@
 {
   "name": "@majikah/majik-signature-client",
   "type": "module",
-  "description": "High-level TypeScript client for Majik Signature content signing and verification, including account integration, contacts, detached batch streaming, stamps, and backups.",
-  "version": "1.6.0",
+  "description": "High-level TypeScript client for Majik Signature V2 and V1 compatibility workflows, including account integration, contacts, history, stamps, and backups.",
+  "version": "2.0.0",
   "license": "Apache-2.0",
   "author": "Zelijah",
   "main": "./dist/index.js",
@@ -54,16 +54,19 @@
   },
   "dependencies": {
     "@majikah/majik-cjson": "^0.0.3",
-    "@majikah/majik-contact": "^0.2.0",
+    "@majikah/majik-contact": "^1.0.0",
     "@majikah/majik-file": "^1.0.0",
-    "@majikah/majik-key": "^1.1.0",
-    "@majikah/majik-key-client": "^0.8.0",
-    "@majikah/majik-signature": "^1.6.0",
+    "@majikah/majik-key": "^1.4.0",
+    "@majikah/majik-key-client": "^1.1.0",
+    "@majikah/majik-signature": "^2.1.1",
     "fflate": "^0.8.3"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=22.12.0"
   }
 }

@@ -1,5 +1,4 @@
-import { SerializedMajikContact } from "@majikah/majik-contact";
-import { MajikContactStorageAdapter } from "./_types";
+import { MajikContactStorageAdapter, SerializedContactRecord } from "./_types";
 import { SQLiteDatabase } from "../../sql-db-manager";
 
 import { MAJIKAH_SQL_TABLES } from "../../sql-schema";
@@ -8,7 +7,7 @@ import { StorageQuery } from "../../storage-adapter";
 export class SQLiteContactAdapter implements MajikContactStorageAdapter {
   constructor(private db: SQLiteDatabase) {}
 
-  async save(contact: SerializedMajikContact): Promise<void> {
+  async save(contact: SerializedContactRecord): Promise<void> {
     await this.db.run(
       `INSERT OR REPLACE INTO ${MAJIKAH_SQL_TABLES.MAJIK_CONTACTS} 
        (id, json, fingerprint, label, created_at, updated_at)
@@ -24,7 +23,7 @@ export class SQLiteContactAdapter implements MajikContactStorageAdapter {
     );
   }
 
-  async getById(id: string): Promise<SerializedMajikContact | null> {
+  async getById(id: string): Promise<SerializedContactRecord | null> {
     const row = await this.db.get<{ json: string }>(
       `SELECT json FROM ${MAJIKAH_SQL_TABLES.MAJIK_CONTACTS} WHERE id = ?`,
       [id],
@@ -33,7 +32,7 @@ export class SQLiteContactAdapter implements MajikContactStorageAdapter {
     return row ? JSON.parse(row.json) : null;
   }
 
-  async list(): Promise<SerializedMajikContact[]> {
+  async list(): Promise<SerializedContactRecord[]> {
     const rows = await this.db.all<{ json: string }>(
       `SELECT json FROM ${MAJIKAH_SQL_TABLES.MAJIK_CONTACTS}`,
     );
@@ -74,7 +73,7 @@ export class SQLiteContactAdapter implements MajikContactStorageAdapter {
     return !!row;
   }
 
-  async bulkSave(contacts: SerializedMajikContact[]): Promise<void> {
+  async bulkSave(contacts: SerializedContactRecord[]): Promise<void> {
     if (contacts.length === 0) return;
 
     await this.db.transaction(async (tx) => {
@@ -110,8 +109,8 @@ export class SQLiteContactAdapter implements MajikContactStorageAdapter {
   }
 
   async query(
-    query: StorageQuery<SerializedMajikContact>,
-  ): Promise<SerializedMajikContact[]> {
+    query: StorageQuery<SerializedContactRecord>,
+  ): Promise<SerializedContactRecord[]> {
     const clauses: string[] = [];
     const values: any[] = [];
 
