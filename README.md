@@ -6,7 +6,7 @@ Version 2.0 uses **Majik Signature V2 by default** for new content and file sign
 
 ## Installation
 
-Requires Node.js **22.12.0 or newer**, matching the runtime requirement of Majik Signature 2.1.0.
+Requires Node.js **22.12.0 or newer**, matching the runtime requirement of Majik Signature 2.1.1.
 
 ```bash
 npm install @majikah/majik-signature-client
