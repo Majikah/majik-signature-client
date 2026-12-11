@@ -1751,6 +1751,124 @@ export class MajikSignatureClient extends MajikKeyClient<
     return signature.toJSON();
   }
 
+  /**
+   * Sign multiple files with one account unlock. This client-level fan-out is
+   * V2 by default; it does not use or emulate the core SDK's V2 MJKSMAP batch
+   * protocol. Select protocolVersion: 1 only for legacy V1 file records.
+   */
+  async batchSignFiles(
+    files: Array<{
+      file: Blob;
+      contentType?: string;
+      timestamp?: string;
+      mimeType?: string;
+      validUntil?: string;
+      priorSignedFile?: Blob;
+    }>,
+    options?: {
+      accountId?: string;
+      protocolVersion?: 1 | 2;
+      expectedSigners?: Array<ExpectedSigner | ExpectedSignerV2>;
+      algorithms?: readonly KeyId[];
+      hashAlgorithm?: HashAlgorithmId;
+      policy?: EnvelopePolicyOptionsV2;
+      message?: string;
+    },
+    source: HistorySource = HistorySources.SYSTEM,
+  ): Promise<Array<{
+    blob: Blob | null;
+    signature: ClientSignatureRecord | null;
+    serialized: string | null;
+    handler: string | null;
+    mimeType: string | null;
+    error: Error | null;
+  }>> {
+    return this._withSigningKey(options?.accountId, "batchSignFiles", (key) =>
+      Promise.all(files.map(async (entry) => {
+        try {
+          const protocolVersion = options?.protocolVersion ?? 2;
+          let result:
+            | SignFileV2Result
+            | Awaited<ReturnType<typeof MajikSignature.signFile>>;
+          if (protocolVersion === 1) {
+            result = await MajikSignature.signFile(entry.file, key, {
+              contentType: entry.contentType,
+              timestamp: entry.timestamp,
+              mimeType: entry.mimeType,
+              validUntil: entry.validUntil,
+              priorSignedFile: entry.priorSignedFile,
+              expectedSigners: (options?.expectedSigners ?? []).map((signer) =>
+                this._asLegacyExpectedSigner(signer),
+              ),
+              message: options?.message,
+            });
+          } else {
+            let existingEnvelope: EnvelopeInputV2 | undefined;
+            if (entry.priorSignedFile) {
+              const prior = await MajikSignatureCore.extractEnvelope(
+                entry.priorSignedFile,
+                { mimeType: entry.mimeType },
+              );
+              if (!prior.envelope) {
+                throw new Error(
+                  "priorSignedFile must contain a V2 envelope; select protocolVersion: 1 for a legacy revision chain",
+                );
+              }
+              existingEnvelope = prior.envelope;
+            }
+            result = await MajikSignatureCore.signFile(entry.file, key, {
+              contentType: entry.contentType,
+              timestamp: entry.timestamp,
+              mimeType: entry.mimeType,
+              validUntil: entry.validUntil,
+              existingEnvelope,
+              expectedSigners: options?.expectedSigners?.map((signer) =>
+                this._asExpectedSignerV2(signer),
+              ),
+              algorithms: options?.algorithms,
+              hashAlgorithm: options?.hashAlgorithm,
+              policy: options?.policy,
+              message: options?.message,
+            });
+          }
+          const hash = signatureHashMetadata(result.signature);
+          this._recordHistory(key.fingerprint, {
+            reference_id: hash.historyReference,
+            historyType: HistoryTypes.SIGN,
+            status: HistoryStatuses.SUCCESS,
+            source,
+            operation: {
+              digest: hash.historyReference,
+              detached: false,
+              sealed: false,
+              tsa: false,
+            },
+            signerCount: result.envelope.signatures.length,
+            identity: this._identityFromKey(key),
+          }).catch((err) => console.warn(err));
+          return {
+            blob: result.blob,
+            signature: result.signature,
+            serialized: result.signature.serialize(),
+            handler: result.handler,
+            mimeType: result.mimeType,
+            error: null,
+          };
+        } catch (err) {
+          this._emit("error", err, { context: "batchSignFiles" });
+          return {
+            blob: null,
+            signature: null,
+            serialized: null,
+            handler: null,
+            mimeType: null,
+            error: err instanceof Error ? err : new Error(String(err)),
+          };
+        }
+      })),
+    );
+  }
+
   // ── Verification ──────────────────────────────────────────────────────────
 
   /**
