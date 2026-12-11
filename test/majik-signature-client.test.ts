@@ -7,7 +7,6 @@ import { MajikKey } from "@majikah/majik-key";
 import { MajikContact } from "@majikah/majik-contact";
 import {
   MajikSignature,
-  MajikSignatureEnvelope,
   MajikSignatureEnvelopeV2,
   MajikSignatureRecordV1,
   MajikSignatureRecordV2,
@@ -844,7 +843,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
         contentType: "text/plain",
       });
 
-      expect(result.signature).toBeInstanceOf(MajikSignature);
+      expect(result.signature).toBeInstanceOf(MajikSignatureRecordV2);
       expect(result.signerId).toBe(keyA.fingerprint);
       expect(result.contentHash).toBeTruthy();
       expect(result.timestamp).toBeTruthy();
