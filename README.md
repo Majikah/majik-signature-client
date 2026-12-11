@@ -6,7 +6,7 @@ Version 2.0 uses **Majik Signature V2 by default** for new content and file sign
 
 ## Installation
 
-Requires Node.js **22.12.0 or newer**, matching the runtime requirement of Majik Signature 2.0.2.
+Requires Node.js **22.12.0 or newer**, matching the runtime requirement of Majik Signature 2.1.0.
 
 ```bash
 npm install @majikah/majik-signature-client
@@ -122,7 +122,7 @@ V2 file envelopes support algorithm-tagged content hashes, unified signer/algori
 - `seal()`, `verifySeal()`, `getSealInfo()`, and `isSealed()` dispatch across V1 and V2.
 - `verifyFileRevisions()` and `verifyFileRevisionsDetached()` remain V1 historical-payload verifiers. The current core SDK does not yet expose a V2 operation that checks each supplied prior-revision file's bytes; for V2 use `verifyFileChain()` to validate the envelope's version-chain commitment and the latest signed file.
 
-The current core SDK does not yet expose a V2-aware signature-strip operation. `stripSignature()` therefore remains a V1 operation and explicitly rejects V2 files rather than modifying them unsafely.
+`stripSignature()` supports both protocols. For V2 files the client delegates format-aware unsigned-byte extraction to `MajikSignatureEmbedV2.getUnsignedFileBytes()`.
 
 ### V2 TSA and SignRoom
 
@@ -157,10 +157,44 @@ const result = await client.verify(
 
 The default `expectedSignerFromKey()` now returns the V2 algorithm-indexed key descriptor. Use `expectedSignerV1FromKey()` only when working with legacy V1 APIs.
 
-V1 envelope/map and revision-order helpers remain available for existing data. The current `@majikah/majik-signature@2.0.2` release does not yet expose V2-native MJKSMAP batch signing, streaming map verification, map co-signing, or map-order verification. The client's existing `signBatchDetached()`, `signBatchDetachedStream()`, `verifyMjksMap()`, `verifyMjksMapStream()`, and map-order APIs therefore remain V1 compatibility APIs; they do not create or verify V2 maps.
+V1 envelope/map and revision-order helpers remain available for existing data. The current `@majikah/majik-signature@2.1.0` release provides the V2-native MJKSMAP batch workflows:
 
-The client-level `batchSignFiles()` helper fans out regular file-signing operations and defaults each file to V2. It is not a replacement for the core SDK's MJKSMAP batch protocol.
+- `signBatchDetached()` and `signBatchDetachedStream()` create schema-v2 manifests or separate MJKSIG sidecars by default.
+- `verifyMjksMap()` and `verifyMjksMapStream()` perform V2 verification, including tagged multi-hash matching, path-first tamper detection, relocation, and full envelope policy/version/seal integrity.
+- `cosignMjksMap()` extends each matching V2 entry using core detached-signature APIs.
+- `readMjksMap()` imports legacy schema-v1 JSON maps and normalizes them to the V2 model by default.
+- Set `protocolVersion: 1` to retain legacy V1 batch output and verification.
 
+V2 streaming verification requires caller-trusted signer keys unless `allowEmbeddedSigners: true` is explicitly selected. V2 signing-order verification is not yet available in the core SDK; `verifyMjksMapOrder()` therefore remains a V1 compatibility operation and requires `protocolVersion: 1`.
+
+The client-level `batchSignFiles()` helper fans out independent file-signing calls and defaults to V2. It is not a replacement for the core SDK's MJKSMAP batch protocol.
+
+## V2 streaming MJKSMAP
+
+V2 streaming batch operations consume each canonical unsigned byte source once, sequentially. The core SDK handles the streaming hash pipeline while the client validates file count, manifest paths, MIME metadata, declared lengths, and configured byte bounds before consuming any source.
+
+```typescript
+const result = await client.signBatchDetachedStream(
+  selectedFiles.map((file) => ({
+    path: file.relativePath,
+    source: file.blob.stream(),
+    totalBytes: file.blob.size,
+    mimeType: file.blob.type,
+  })),
+  {
+    mode: "map",
+    onProgress(progress) {
+      console.log(progress.path, progress.bytesProcessed, progress.totalBytes);
+    },
+  },
+);
+
+if (result.mode === "map") {
+  await saveFile("batch.mjksmap", result.mapBlob);
+}
+```
+
+For legacy V1 stream output, pass `protocolVersion: 1`. Both protocols preserve one-shot source semantics; the streaming APIs operate on exact canonical unsigned bytes and do not rewrite inputs.
 ## Contacts and trusted signers
 
 Account-based V2 verification resolves generic V2 signer descriptors directly from `MajikKey`. Until the separate `majik-contact` key-schema migration is complete, contact-based signing-key resolution bridges the currently persisted Ed25519 and ML-DSA-87 public-key fields to `ExpectedSignerV2`. ML-KEM contact encryption keys are never used as signature verification keys.
