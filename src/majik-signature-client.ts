@@ -81,6 +81,7 @@ import {
   isV2SignatureRecord,
   parseSignatureRecord,
   signatureHashMetadata,
+  historyDigestMetadata,
 } from "./core/signature/protocol";
 import type {
   ClientSignatureRecord,
@@ -1704,7 +1705,7 @@ export class MajikSignatureClient extends MajikKeyClient<
         status: HistoryStatuses.SUCCESS,
         source,
         operation: {
-          digest: hash.historyReference,
+          ...hash.historyOperation,
           detached: false,
           sealed: false,
           tsa: false,
@@ -1954,7 +1955,7 @@ export class MajikSignatureClient extends MajikKeyClient<
           : HistoryStatuses.FAILED,
         source,
         operation: {
-          digest: historyReference,
+          ...historyDigestMetadata(verifyResult.contentHashEntry, verifyResult.contentHash),
           detached: false,
           sealed: false,
           tsa: false,
@@ -2696,7 +2697,7 @@ export class MajikSignatureClient extends MajikKeyClient<
               status: result.valid ? HistoryStatuses.SUCCESS : HistoryStatuses.FAILED,
               source,
               operation: {
-                digest: historyReference,
+                ...historyDigestMetadata(digest, digest?.hash ?? ""),
                 detached: false,
                 sealed: fileVerification.sealIntegrity.valid === false ||
                   !!fileVerification.envelope?.isSealed,
@@ -2889,7 +2890,7 @@ export class MajikSignatureClient extends MajikKeyClient<
             status: result.valid ? HistoryStatuses.SUCCESS : HistoryStatuses.FAILED,
             source,
             operation: {
-              digest: historyReference,
+              ...historyDigestMetadata(digest, digest?.hash ?? ""),
               detached: true,
               sealed: fileVerification.envelope?.isSealed ?? false,
               tsa: !!fileVerification.envelope?.signatures.some((entry) => entry.hasTSA),
@@ -3229,7 +3230,7 @@ export class MajikSignatureClient extends MajikKeyClient<
               status: entry.valid ? HistoryStatuses.SUCCESS : HistoryStatuses.FAILED,
               source,
               operation: {
-                digest: hashReference,
+                ...historyDigestMetadata(digest, hashReference),
                 detached: false,
                 sealed: v2Envelope.isSealed,
                 tsa: !!v2Envelope.signatures.find((sig) => sig.signerId === entry.signerId)?.hasTSA,
@@ -4251,6 +4252,12 @@ export class MajikSignatureClient extends MajikKeyClient<
       const sealedBytes = new Uint8Array(await sealResult.blob.arrayBuffer());
       const recordHistory = options?.saveHistory ?? true;
       const hashReference = sealResult.sealInfo.sealHash;
+      const sealDigest =
+        "envelope" in sealResult &&
+        sealResult.envelope instanceof MajikSignatureEnvelopeV2 &&
+        sealResult.envelope.seal
+          ? sealResult.envelope.seal.hash.toJSON()
+          : undefined;
 
       this._recordHistory(key.fingerprint, {
         reference_id: hashReference,
@@ -4258,7 +4265,7 @@ export class MajikSignatureClient extends MajikKeyClient<
         status: HistoryStatuses.SUCCESS,
         source,
         operation: {
-          digest: hashReference,
+          ...historyDigestMetadata(sealDigest, hashReference),
           detached: false,
           sealed: true,
           tsa: false,
@@ -5266,7 +5273,7 @@ export class MajikSignatureClient extends MajikKeyClient<
         status: HistoryStatuses.SUCCESS,
         source,
         operation: {
-          digest: historyReference,
+          ...historyDigestMetadata(digest, digest.hash),
           detached: true,
           sealed: false,
           tsa: !!options.tsa,
@@ -5308,7 +5315,7 @@ export class MajikSignatureClient extends MajikKeyClient<
         status: result.valid ? HistoryStatuses.SUCCESS : HistoryStatuses.FAILED,
         source,
         operation: {
-          digest: historyReference,
+          ...historyDigestMetadata(first.contentHash, first.contentHash.hash),
           detached: true,
           sealed: false,
           tsa: result.tsaResults.some((item) => item.present),
