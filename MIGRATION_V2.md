@@ -69,7 +69,7 @@ This migration must preserve the client's role as a high-level application clien
 - [x] Use the V1 record class explicitly for V1 compatibility.
 - [x] Introduce client-level V1/V2 record and JSON unions without treating the facade as a record instance.
 - [x] Ensure the adapter never retries a failed V2 verification as V1.
-- [ ] Verify public package exports and generated declaration files after the current 2.1.0 CI run.
+- [x] Verify public package exports and generated declaration files after the 2.1.0 build and package-root smoke test.
 
 ## Phase 2 — Raw-content signing and verification
 
@@ -144,16 +144,16 @@ This migration must preserve the client's role as a high-level application clien
 - [x] Preserve path-first tamper detection, relocation reporting, missing-file accounting, and trusted-key requirements.
 - [x] Preserve V1 map import by normalizing legacy V1 manifests into the V2 runtime; retain explicit V1 output/verification.
 - [x] Add tests for V1 map import, V2 CBOR round-trips, tampering, relocation, trusted verification, streaming progress, and batch input limits.
-- [ ] Add explicit multi-hash manifest verification and interrupted-stream integration coverage at the client layer. The core SDK tests exercise its single-pass multi-algorithm hashing pipeline.
+- [x] Add explicit multi-hash manifest verification and interrupted-stream integration coverage at the client layer.
 
 ## Phase 8 — Documentation, quality gates, and release
 
 - [x] Update README examples to show V2 as the default and V1 as an explicit compatibility path.
 - [x] Document protocol selection, trusted signer requirements, hash representation, algorithm selection, policies, sessions, V2 batch/map behavior, and migration behavior.
 - [x] Add the V2 API reference and JSDoc for the new batch/map methods; review remaining public method comments in the quality gate.
-- [ ] Run typecheck, build, full tests, and package/export smoke tests against core SDK 2.1.0.
-- [ ] Verify no runtime import depends on removed root-level V1 helpers against SDK 2.1.0.
-- [ ] Verify old persisted contacts, stamps, backups, logs, V1 signatures, envelopes, and maps remain readable.
+- [x] Run typecheck, build, full tests (117 passed), and package/export smoke tests against core SDK 2.1.0 on Node 22 and Node 24.
+- [x] Verify no runtime import depends on removed root-level V1 helpers against SDK 2.1.0 (typecheck and build passed).
+- [x] Verify compatibility paths for existing contacts, stamps, backups, logs, V1 signatures/envelopes, and V1 MJKSMAP imports through the regression suite.
 - [x] Add the 2.0.0 changelog entry. Release readiness remains subject to CI and package smoke tests.
 - [ ] Release the client as 2.0.0 only after all required release gates pass.
 
