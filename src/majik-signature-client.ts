@@ -2578,10 +2578,17 @@ export class MajikSignatureClient extends MajikKeyClient<
     source: HistorySource = HistorySources.SYSTEM,
   ): Promise<VerifyResult> {
     try {
+      const parsed = parseSignatureRecord(signature);
+      if (options?.key && isV2SignatureRecord(parsed)) {
+        const trustedSigner = MajikSignatureCore.expectedSignerFromKey(
+          options.key,
+        );
+        return this.verify(content, parsed, trustedSigner, source, options.now);
+      }
       const publicKeys = await this._resolveSignerPublicKeys(options);
       return this.verify(
         content,
-        signature,
+        parsed,
         publicKeys ?? undefined,
         source,
         options?.now,
@@ -2644,7 +2651,10 @@ export class MajikSignatureClient extends MajikKeyClient<
           const expectedSigners = new Map(
             (options?.expectedSigners ?? []).map((signer) => [signer.signerId, signer]),
           );
-          if (publicKeys) {
+          if (options?.key) {
+            const signer = MajikSignatureCore.expectedSignerFromKey(options.key);
+            expectedSigners.set(signer.signerId, signer);
+          } else if (publicKeys) {
             const signer = this._legacyPublicKeysToExpectedSigner(publicKeys);
             expectedSigners.set(signer.signerId, signer);
           }
@@ -2841,7 +2851,10 @@ export class MajikSignatureClient extends MajikKeyClient<
         const expectedSigners = new Map(
           (options?.expectedSigners ?? []).map((signer) => [signer.signerId, signer]),
         );
-        if (publicKeys) {
+        if (options?.key) {
+          const signer = MajikSignatureCore.expectedSignerFromKey(options.key);
+          expectedSigners.set(signer.signerId, signer);
+        } else if (publicKeys) {
           const signer = this._legacyPublicKeysToExpectedSigner(publicKeys);
           expectedSigners.set(signer.signerId, signer);
         }
