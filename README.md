@@ -157,7 +157,7 @@ const result = await client.verify(
 
 The default `expectedSignerFromKey()` now returns the V2 algorithm-indexed key descriptor. Use `expectedSignerV1FromKey()` only when working with legacy V1 APIs.
 
-V1 envelope/map and revision-order helpers remain available for existing data. The current `@majikah/majik-signature@2.1.0` release provides the V2-native MJKSMAP batch workflows:
+V1 envelope/map and revision-order helpers remain available for existing data. The current `@majikah/majik-signature@2.1.1` release provides the V2-native MJKSMAP batch workflows:
 
 - `signBatchDetached()` and `signBatchDetachedStream()` create schema-v2 manifests or separate MJKSIG sidecars by default.
 - `verifyMjksMap()` and `verifyMjksMapStream()` perform V2 verification, including tagged multi-hash matching, path-first tamper detection, relocation, and full envelope policy/version/seal integrity.
