@@ -783,6 +783,32 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       ).toBe(true);
     });
 
+    it("round-trips tagged V2 digests while preserving legacy V1 history", async () => {
+      const v2 = await client.sign("history hash v2");
+      const v1 = await client.sign("history hash v1", {
+        protocolVersion: 1,
+      });
+      await flushAsyncWork();
+
+      const v2Reference = `${v2.contentHashAlgorithm}:${v2.contentHash}`;
+      const logs = client.listHistoryForActiveAccount();
+      const v2Entry = logs.find((entry) => entry.reference_id === v2Reference);
+      const v1Entry = logs.find((entry) => entry.reference_id === v1.contentHash);
+
+      expect(v2Entry?.operation.digest).toBe(v2.contentHash);
+      expect(v2Entry?.operation.digestAlgorithm).toBe(v2.contentHashAlgorithm);
+      expect(v2Entry?.operation.digestEntry).toEqual(v2.contentHashEntry);
+      expect(v1Entry?.operation.digest).toBe(v1.contentHash);
+      expect(v1Entry?.operation.digestAlgorithm).toBeUndefined();
+      expect(v1Entry?.operation.digestEntry).toBeUndefined();
+
+      await client.hydrateLogsForActiveAccount();
+      const restored = client.listHistoryForActiveAccount().find(
+        (entry) => entry.reference_id === v2Reference,
+      );
+      expect(restored?.operation.digestEntry).toEqual(v2.contentHashEntry);
+    });
+
     it("clears and restarts logs for the active account", async () => {
       await client.sign(DUMMY_CONTENT);
       await flushAsyncWork();
