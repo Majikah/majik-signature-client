@@ -2972,8 +2972,60 @@ export class MajikSignatureClient extends MajikKeyClient<
    */
   async verifyFileChain(
     file: FileLike,
-    options?: { mimeType?: string; now?: Date },
-  ): Promise<ReturnType<typeof MajikSignature.verifyFileChain>> {
+    options?: {
+      protocolVersion?: 1 | 2;
+      mimeType?: string;
+      now?: Date;
+      contactId?: string;
+      key?: MajikKey;
+      expectedSigners?: readonly ExpectedSignerV2[];
+      allowEmbeddedSigners?: boolean;
+    },
+  ): Promise<
+    | ReturnType<typeof MajikSignature.verifyFileChain>
+    | {
+        version: 2;
+        valid: boolean;
+        chainValid: boolean;
+        latest: FileSignatureVerificationV2 | null;
+        history: FileSignatureVerificationV2[];
+        policyIntegrity: FileVerificationV2["policyIntegrity"];
+        versionChainIntegrity: FileVerificationV2["versionChainIntegrity"];
+        sealIntegrity: FileVerificationV2["sealIntegrity"];
+        results: FileSignatureVerificationV2[];
+        reason?: string;
+      }
+  > {
+    if (options?.protocolVersion !== 1) {
+      const result = await this.verifyFile(file, options);
+      if (result.fileVerification) {
+        const envelope = result.fileVerification.envelope;
+        const latestVersion = envelope?.fileVersions[envelope.fileVersions.length - 1];
+        const latest = latestVersion
+          ? result.fileVerification.results.find((entry) =>
+              entry.signerId === latestVersion.createdBy &&
+              entry.timestamp === latestVersion.timestamp,
+            ) ?? null
+          : result.fileVerification.results[result.fileVerification.results.length - 1] ?? null;
+        return {
+          version: 2,
+          valid: result.fileVerification.valid,
+          chainValid: result.fileVerification.versionChainIntegrity.valid,
+          latest,
+          history: result.fileVerification.results.filter((entry) => entry !== latest),
+          policyIntegrity: result.fileVerification.policyIntegrity,
+          versionChainIntegrity: result.fileVerification.versionChainIntegrity,
+          sealIntegrity: result.fileVerification.sealIntegrity,
+          results: result.fileVerification.results,
+          ...(result.fileVerification.reason
+            ? { reason: result.fileVerification.reason }
+            : {}),
+        };
+      }
+      if (options?.protocolVersion === 2) {
+        throw new Error("No V2 envelope was found for file-chain verification");
+      }
+    }
     return MajikSignature.verifyFileChain(file, options);
   }
 
@@ -2984,18 +3036,68 @@ export class MajikSignatureClient extends MajikKeyClient<
    */
   async verifyFileDetachedChain(
     file: FileLike,
-    envelope: EnvelopeInput,
-    options?: { mimeType?: string; now?: Date },
-  ): Promise<ReturnType<typeof MajikSignature.verifyFileDetachedChain>> {
+    envelope: EnvelopeInput | EnvelopeInputV2,
+    options?: {
+      protocolVersion?: 1 | 2;
+      mimeType?: string;
+      now?: Date;
+      contactId?: string;
+      key?: MajikKey;
+      expectedSigners?: readonly ExpectedSignerV2[];
+      allowEmbeddedSigners?: boolean;
+    },
+  ): Promise<
+    | ReturnType<typeof MajikSignature.verifyFileDetachedChain>
+    | {
+        version: 2;
+        valid: boolean;
+        chainValid: boolean;
+        latest: FileSignatureVerificationV2 | null;
+        history: FileSignatureVerificationV2[];
+        policyIntegrity: FileVerificationV2["policyIntegrity"];
+        versionChainIntegrity: FileVerificationV2["versionChainIntegrity"];
+        sealIntegrity: FileVerificationV2["sealIntegrity"];
+        results: FileSignatureVerificationV2[];
+        reason?: string;
+      }
+  > {
     try {
+      if (options?.protocolVersion !== 1 && this._isV2EnvelopeInput(envelope)) {
+        const result = await this.verifyFileDetached(file, envelope, options);
+        const verification = result.fileVerification;
+        if (!verification) {
+          throw new Error("V2 detached verification did not return its integrity result");
+        }
+        const latestVersion = verification.envelope?.fileVersions[
+          verification.envelope.fileVersions.length - 1
+        ];
+        const latest = latestVersion
+          ? verification.results.find((entry) =>
+              entry.signerId === latestVersion.createdBy &&
+              entry.timestamp === latestVersion.timestamp,
+            ) ?? null
+          : verification.results[verification.results.length - 1] ?? null;
+        return {
+          version: 2,
+          valid: verification.valid,
+          chainValid: verification.versionChainIntegrity.valid,
+          latest,
+          history: verification.results.filter((entry) => entry !== latest),
+          policyIntegrity: verification.policyIntegrity,
+          versionChainIntegrity: verification.versionChainIntegrity,
+          sealIntegrity: verification.sealIntegrity,
+          results: verification.results,
+          ...(verification.reason ? { reason: verification.reason } : {}),
+        };
+      }
       return await MajikSignature.verifyFileDetachedChain(
         file,
-        envelope,
+        envelope as EnvelopeInput,
         options,
       );
     } catch (err) {
       this._emit("error", err, { context: "verifyFileDetachedChain" });
-      return Promise.reject(err);
+      throw err;
     }
   }
 
@@ -3027,6 +3129,11 @@ export class MajikSignatureClient extends MajikKeyClient<
     },
   ): Promise<ReturnType<typeof MajikSignature.verifyFileRevisions>> {
     try {
+      if (await this.getV2Envelope(finalFile, { mimeType: options?.mimeType })) {
+        throw new Error(
+          "The core SDK does not yet expose a V2 prior-revision payload verifier. Use verifyFileChain() for V2 envelope version-chain and latest-file integrity, or protocolVersion: 1 for legacy files.",
+        );
+      }
       return await MajikSignature.verifyFileRevisions(
         finalFile,
         revisions,
@@ -3064,10 +3171,15 @@ export class MajikSignatureClient extends MajikKeyClient<
     },
   ): Promise<ReturnType<typeof MajikSignature.verifyFileRevisionsDetached>> {
     try {
+      if (this._isV2EnvelopeInput(envelope)) {
+        throw new Error(
+          "The core SDK does not yet expose a V2 prior-revision payload verifier. Use verifyFileDetachedChain() for V2 envelope version-chain integrity.",
+        );
+      }
       return await MajikSignature.verifyFileRevisionsDetached(
         finalFile,
         revisions,
-        envelope,
+        envelope as EnvelopeInput,
         options,
       );
     } catch (err) {
