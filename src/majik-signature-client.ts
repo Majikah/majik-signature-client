@@ -3313,10 +3313,14 @@ export class MajikSignatureClient extends MajikKeyClient<
   async extractSignature(
     file: FileLike,
     options?: { mimeType?: string },
-  ): Promise<MajikSignature[]> {
+  ): Promise<ClientSignatureRecord[]> {
     try {
+      const extracted = await MajikSignatureCore.extractEnvelope(file, options);
+      if (extracted.envelope) return [...extracted.envelope.signatures];
+
       return MajikSignature.extractFrom(file, options);
     } catch (err) {
+      // A malformed/unsupported V2 payload must not be reinterpreted as V1.
       this._emit("error", err, { context: "extractSignature" });
       throw err;
     }
@@ -3353,6 +3357,8 @@ export class MajikSignatureClient extends MajikKeyClient<
     options?: { mimeType?: string },
   ): Promise<boolean> {
     try {
+      const extracted = await MajikSignatureCore.extractEnvelope(file, options);
+      if (extracted.envelope) return extracted.envelope.signatures.length > 0;
       return MajikSignature.isSigned(file, options);
     } catch (err) {
       this._emit("error", err, { context: "isFileSigned" });
@@ -3432,13 +3438,63 @@ export class MajikSignatureClient extends MajikKeyClient<
   async getFileSignatureInfo(
     file: FileLike,
     options?: { mimeType?: string },
-  ): Promise<MajikSignature[]> {
-    try {
-      return MajikSignature.extractFrom(file, options);
-    } catch (err) {
-      this._emit("error", err, { context: "getFileSignatureInfo" });
-      throw err;
-    }
+  ): Promise<ClientSignatureRecord[]> {
+    return this.extractSignature(file, options);
+  }
+
+  /**
+   * Extract a validated V2 envelope for policy-aware application workflows.
+   * Returns null when the file contains no V2 envelope; malformed V2 payloads
+   * are surfaced as errors rather than interpreted as a legacy record.
+   */
+  async getV2Envelope(
+    file: FileLike,
+    options?: { mimeType?: string },
+  ): Promise<MajikSignatureEnvelopeV2 | null> {
+    const extracted = await MajikSignatureCore.extractEnvelope(file, options);
+    return extracted.envelope;
+  }
+
+  /** Read V2 policy, signer, hash-algorithm, revision, and integrity metadata. */
+  async getV2EnvelopeInfo(
+    file: FileLike,
+    options?: { mimeType?: string },
+  ): Promise<{
+    version: 2;
+    policy?: ReturnType<MajikSignatureEnvelopeV2["toJSON"]>["policy"];
+    algorithms: readonly KeyId[];
+    signatures: Array<{
+      signerId: string;
+      algorithms: readonly KeyId[];
+      contentHash: MajikHashJSON;
+      timestamp: string;
+      hasTSA: boolean;
+    }>;
+    fileVersions: ReturnType<MajikSignatureEnvelopeV2["toJSON"]>["fileVersions"];
+    isSealed: boolean;
+    policyIntegrity: ReturnType<MajikSignatureEnvelopeV2["verifyPolicyIntegrity"]>;
+    versionChainIntegrity: ReturnType<MajikSignatureEnvelopeV2["verifyVersionChainIntegrity"]>;
+    sealIntegrity: ReturnType<MajikSignatureEnvelopeV2["verifySeal"]> | null;
+  } | null> {
+    const envelope = await this.getV2Envelope(file, options);
+    if (!envelope) return null;
+    return {
+      version: 2,
+      policy: envelope.policy,
+      algorithms: envelope.alg,
+      signatures: envelope.signatures.map((signature) => ({
+        signerId: signature.signerId,
+        algorithms: signature.algorithms,
+        contentHash: signature.contentHash.toJSON(),
+        timestamp: signature.timestamp,
+        hasTSA: signature.hasTSA,
+      })),
+      fileVersions: envelope.toJSON().fileVersions,
+      isSealed: envelope.isSealed,
+      policyIntegrity: envelope.verifyPolicyIntegrity(),
+      versionChainIntegrity: envelope.verifyVersionChainIntegrity(),
+      sealIntegrity: envelope.isSealed ? envelope.verifySeal() : null,
+    };
   }
 
   // ── Multi-sig & Allowlist ─────────────────────────────────────────────────
@@ -3654,30 +3710,86 @@ export class MajikSignatureClient extends MajikKeyClient<
   async seal(
     file: FileLike,
     options?: {
+      protocolVersion?: 1 | 2;
       mimeType?: string;
       timestamp?: string;
       accountId?: string;
       saveHistory?: boolean;
+      hashAlgorithm?: HashAlgorithmId;
     },
     source: HistorySource = HistorySources.SYSTEM,
-  ): Promise<Awaited<ReturnType<typeof MajikSignature.seal>>> {
+  ): Promise<
+    | Awaited<ReturnType<typeof MajikSignature.seal>>
+    | {
+        blob: Blob;
+        envelope: MajikSignatureEnvelopeV2;
+        handler: string;
+        mimeType: string;
+        sealInfo: {
+          sealHash: string;
+          sealHashAlgorithm: HashAlgorithmId;
+          sealTimestamp: string;
+          sealedBy: string;
+        };
+      }
+  > {
     return this._withSigningKey(options?.accountId, "seal", async (key) => {
-      const sealResult = await MajikSignature.seal(file, key, {
-        mimeType: options?.mimeType,
-        timestamp: options?.timestamp,
-      });
+      const protocolVersion = options?.protocolVersion ?? 2;
+      let sealResult:
+        | Awaited<ReturnType<typeof MajikSignature.seal>>
+        | {
+            blob: Blob;
+            envelope: MajikSignatureEnvelopeV2;
+            handler: string;
+            mimeType: string;
+            sealInfo: {
+              sealHash: string;
+              sealHashAlgorithm: HashAlgorithmId;
+              sealTimestamp: string;
+              sealedBy: string;
+            };
+          };
+
+      if (protocolVersion === 1) {
+        sealResult = await MajikSignature.seal(file, key, {
+          mimeType: options?.mimeType,
+          timestamp: options?.timestamp,
+        });
+      } else {
+        const result = await MajikSignatureCore.sealFile(
+          file,
+          key.fingerprint,
+          {
+            mimeType: options?.mimeType,
+            timestamp: options?.timestamp,
+            hashAlgorithm: options?.hashAlgorithm,
+          },
+        );
+        const seal = result.envelope.seal;
+        if (!seal) throw new Error("The V2 SDK returned an envelope without a seal");
+        const digest = seal.hash.toJSON();
+        sealResult = {
+          ...result,
+          sealInfo: {
+            sealHash: `${digest.alg}:${digest.hash}`,
+            sealHashAlgorithm: digest.alg as HashAlgorithmId,
+            sealTimestamp: seal.timestamp,
+            sealedBy: seal.sealedBy,
+          },
+        };
+      }
 
       const sealedBytes = new Uint8Array(await sealResult.blob.arrayBuffer());
-
       const recordHistory = options?.saveHistory ?? true;
+      const hashReference = sealResult.sealInfo.sealHash;
 
       this._recordHistory(key.fingerprint, {
-        reference_id: sealResult.sealInfo.sealHash,
+        reference_id: hashReference,
         historyType: HistoryTypes.SEAL,
         status: HistoryStatuses.SUCCESS,
         source,
         operation: {
-          digest: sealResult.sealInfo.sealHash,
+          digest: hashReference,
           detached: false,
           sealed: true,
           tsa: false,
@@ -3699,9 +3811,18 @@ export class MajikSignatureClient extends MajikKeyClient<
    */
   async verifySeal(
     file: FileLike,
-    options?: { mimeType?: string },
-  ): Promise<SealVerificationResult> {
+    options?: { protocolVersion?: 1 | 2; mimeType?: string },
+  ): Promise<SealVerificationResult | ReturnType<MajikSignatureEnvelopeV2["verifySeal"]>> {
     try {
+      if (options?.protocolVersion !== 1) {
+        const extracted = await MajikSignatureCore.extractEnvelope(file, {
+          mimeType: options?.mimeType,
+        });
+        if (extracted.envelope) return extracted.envelope.verifySeal();
+        if (options?.protocolVersion === 2) {
+          return { valid: false, reason: "No V2 envelope is present" };
+        }
+      }
       return MajikSignature.verifySeal(file, options);
     } catch (err) {
       this._emit("error", err, { context: "verifySeal" });
