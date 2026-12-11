@@ -1,0 +1,23 @@
+name: Temporary migration diagnostics (Node 22)
+
+on:
+  push:
+    branches:
+      - feat/client-v2-migration
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostics:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Run tests with detailed reporting
+        run: npm test -- --reporter=verbose
