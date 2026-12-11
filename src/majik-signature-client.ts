@@ -27,7 +27,10 @@ import {
   MajikSignatureEnvelope,
   MajikSignatureEnvelopeV2,
   MajikSignatureMap,
+  MajikSignatureMapV2,
+  MajikSignatureEmbedV2,
   MajikSignatureSessionV2,
+  MajikHash,
   normalizeToBytes,
 } from "@majikah/majik-signature";
 
@@ -74,6 +77,20 @@ import type {
   SignTSAOptionsV2,
   EnvelopePolicyOptionsV2,
   FileVersionV2Input,
+  BatchFileInputV2,
+  BatchSignOptionsV2,
+  BatchSignResultV2,
+  BatchVerifyInputV2,
+  BatchVerifyOptionsV2,
+  BatchStreamingOptionsV2,
+  StreamingBatchFileInputV2,
+  StreamingBatchVerifyInputV2,
+  BatchStreamingVerifyOptionsV2,
+  FileVerifyResultV2,
+  BatchVerifySummaryV2,
+  MjksMapV2JSON,
+  MjksMapEntryV2,
+  MjksMapJSON,
 } from "@majikah/majik-signature";
 import { MajikImageSignature } from "@majikah/majik-signature/experimental/stamp";
 import { arrayToBase64, base64ToUint8Array } from "./core/utils/utilities";
@@ -284,48 +301,97 @@ export type SignerRef = MajikKey | ExpectedSigner | ExpectedSignerV2 | { contact
 /**
  *  Accepted input forms for MJKS map operations.
  */
-export type MjksMapInput = MajikSignatureMap | Blob | Uint8Array;
+export type MjksMapInput =
+  | MajikSignatureMap
+  | MajikSignatureMapV2
+  | MjksMapJSON
+  | MjksMapV2JSON
+  | Blob
+  | Uint8Array;
 
-/**
- *  Verification options for MJKS maps, including trusted contact, address, or key resolution.
- */
+/** V1/V2 selector for manifest operations; V2 is the default. */
+export type MjksMapProtocolVersion = 1 | 2;
+
+/** Options for buffered map verification with protocol-aware trusted key resolution. */
 export interface MjksMapVerifyOptions extends BatchVerifyOptions {
-  /** Trusted contact identifier used to resolve signer public keys. */
+  protocolVersion?: MjksMapProtocolVersion;
   contactId?: string;
-  /** Trusted Majik public-key address used to resolve a signer. */
   address?: MajikKeyAddress;
-  /** Trusted MajikKey used for verification. */
   key?: MajikKey;
 }
 
-/**
- * Options for streaming MJKSMAP verification.
- *
- * Streaming verification requires a resolved trusted signer key because the
- * core streaming verifier hashes each file once and verifies against one
- * supplied public-key set. Use verifyMjksMap() for self-reported-key mode.
- */
+/** Options for V2 map verification using one or more algorithm-indexed trusted signer sets. */
+export interface MjksMapVerifyOptionsV2
+  extends Omit<BatchVerifyOptionsV2, "expectedSigners"> {
+  protocolVersion?: MjksMapProtocolVersion;
+  expectedSigners?: readonly ExpectedSignerV2[];
+  contactId?: string;
+  address?: MajikKeyAddress;
+  key?: MajikKey;
+}
+
+/** V1/V2 streaming map verification; V2 streaming requires trusted keys by default. */
 export interface MjksMapStreamingVerifyOptions extends BatchStreamingVerifyOptions {
-  /** Trusted contact identifier used to resolve signer public keys. */
+  protocolVersion?: MjksMapProtocolVersion;
   contactId?: string;
-  /** Trusted Majik public-key address used to resolve a signer. */
   address?: MajikKeyAddress;
-  /** Trusted MajikKey used for verification. */
   key?: MajikKey;
 }
 
-/**
- *  Structured result returned from MJKS map verification.
- */
+/** V2 streaming verification supports explicit algorithm-indexed trusted signers. */
+export interface MjksMapStreamingVerifyOptionsV2
+  extends Omit<BatchStreamingVerifyOptionsV2, "expectedSigners"> {
+  protocolVersion?: MjksMapProtocolVersion;
+  expectedSigners?: readonly ExpectedSignerV2[];
+  contactId?: string;
+  address?: MajikKeyAddress;
+  key?: MajikKey;
+}
+
+/** Structured verification summary for legacy V1 manifests. */
 export interface MjksMapVerifyResult {
-  /** Per-file verification results. */
   results: FileVerifyResult[];
-  /** Aggregate summary of the verification results. */
   summary: ReturnType<typeof MajikSignature.summarizeBatchVerification>;
-  /** Map entries with no supplied file and no relocation entry accounting for them. */
   missingFromBatch: string[];
-  /** Whether verification used trusted supplied/resolved keys rather than only envelope self-reported keys. */
   trustedKeys: boolean;
+}
+
+/** Structured verification summary for algorithm-agile V2 manifests. */
+export interface MjksMapVerifyResultV2 {
+  results: FileVerifyResultV2[];
+  summary: BatchVerifySummaryV2;
+  missingFromBatch: string[];
+  trustedKeys: boolean;
+}
+
+/** Client batch signing options. V2 is the default; V1 requires an explicit selection. */
+export interface ClientBatchSignOptions {
+  protocolVersion?: MjksMapProtocolVersion;
+  accountId?: string;
+  mode?: "map" | "separate";
+  continueOnError?: boolean;
+  contentType?: string;
+  mimeType?: string;
+  timestamp?: string;
+  validUntil?: string;
+  message?: string;
+  expectedSigners?: readonly (ExpectedSigner | ExpectedSignerV2)[];
+  algorithms?: readonly KeyId[];
+  hashAlgorithm?: HashAlgorithmId;
+  policy?: EnvelopePolicyOptionsV2;
+}
+
+/** Client streaming batch options shared by the V1 and V2 implementations. */
+export interface ClientBatchStreamingOptions extends ClientBatchSignOptions {
+  streaming?: BatchStreamingOptionsV2["streaming"];
+  onProgress?: BatchStreamingOptionsV2["onProgress"];
+}
+
+/** V2 map co-signing result. */
+export interface MjksMapCoSignResultV2 {
+  map: MajikSignatureMapV2;
+  mapBlob: Blob;
+  failures: Array<{ path: string; error: string }>;
 }
 
 /**
