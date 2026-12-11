@@ -1,77 +1,183 @@
 # Majik Signature Client
 
-**Majik Signature Client** is a high-level TypeScript wrapper for `MajikSignature`, built directly on top of `MajikKeyClient`. 
+**Majik Signature Client** is the high-level TypeScript client for the Majikah signing stack. It extends `MajikKeyClient` with signature workflows, contact and group management, history, backups, and encrypted reusable stamp assets.
 
-Designed to be used natively within the Majikah ecosystem, it inherits all core `MajikKey` account management—such as creation, lock/unlock states, and active-account tracking—while introducing domain-specific functionality for file signing, contact management, and encrypted reusable stamps.
+Version 2.0 uses **Majik Signature V2 by default** for new content and file signatures. V1 records remain readable and verifiable, and V1 creation is available through an explicit protocol option.
 
-## Core Capabilities
+## Installation
 
-*   **Integrated Key & Account Management**: Extends `MajikKeyClient` to seamlessly handle account lifecycles and cryptographic unlocking. 
-*   **Contact & Group Directory**: Utilizes `MajikContactManager` for full contact CRUD operations, including system/user groups, favorites, and blocked lists.
-*   **Post-Quantum Signing & Verification**: Provides intuitive methods (`signFile`, `verifyFile`, `batchSignFiles`) for text, raw bytes, and file blobs. Verification can use explicitly trusted keys, local accounts, or contacts. Self-reported envelope keys are a separate mode and do not, by themselves, establish signer identity.
-*   **Multi-sig & Envelope Sealing**: Built-in support for restricted allowlists (`expectedSigners`), multi-sig pending states, and cryptographic sealing to prevent further modifications to a file.
-*   **Encrypted Stamp Assets**: Uses `MajikSignatureStampManager` to securely create, encrypt, and manage reusable assets (signatures, audio, text) bound to the user's ML-KEM keys.
-*   **Data Backup & Restore**: Export and restore helpers for contacts, stamps, and supported application data using `MajikCompressedJSON` and format-specific magic headers.
+```bash
+npm install @majikah/majik-signature-client
+```
 
----
-
-## Initialization
-
-You can instantiate and fully hydrate the client and its storage adapters in a single call using the static `create` method.
+## Initialize
 
 ```typescript
 import { MajikSignatureClient } from "@majikah/majik-signature-client";
 
-// 1. Initialize and hydrate the client state, keys, contacts, and stamps
 const client = await MajikSignatureClient.create({
   adapters: {
-    // Inject your target storage adapters here (e.g., IndexedDB)
     contacts: myContactsAdapter,
-    stamps: myStampsAdapter
-  }
+    stamps: myStampsAdapter,
+  },
 });
 ```
 
----
+## V2 signing and verification
 
-## Quick Usage API
+### Sign content
 
-### 1. File Signing & Sealing
-
-Sign a file using the currently active unlocked account, then restrict future signers and seal it.
+New signatures are V2 unless `protocolVersion: 1` is requested.
 
 ```typescript
-// Sign a file blob
-const { blob: signedBlob, signature } = await client.signFile(myFile, {
-  contentType: "application/pdf"
-});
+const { signature, serialized, contentHash, contentHashAlgorithm } =
+  await client.signAndSerialize("Approve release 2.0");
 
-// Optionally seal a multi-sig file to lock the envelope
-const { sealInfo } = await client.seal(signedBlob);
-console.log("Sealed at:", sealInfo.sealTimestamp);
+console.log(signature.version); // 2
+console.log(contentHashAlgorithm); // e.g. SHA-256
 ```
 
-### 2. File Verification
+The client exposes the full algorithm-tagged digest as `contentHashEntry` on `SignResult` and `VerifyResult`. The compatibility `contentHash` string remains available for existing integrations.
 
-Verify a file's embedded signature automatically using your contact directory to resolve the signer's identity.
+### Verify content
+
+Verification is asynchronous because V2 verification may involve multiple signature algorithms.
 
 ```typescript
-// Verifies against known contacts or extracts self-reported keys
-const result = await client.verifyFile(signedBlob, { 
-    contactId: "expected_contact_id" 
-});
+const trustedSigner = MajikSignatureClient.expectedSignerFromKey(trustedMajikKey);
+const result = await client.verify(
+  "Approve release 2.0",
+  serialized,
+  trustedSigner,
+);
 
 if (result.valid) {
-    console.log(`Authentic. Signed by: ${result.signerLabel || result.signerId}`);
+  console.log("Verified with:", result.algorithms);
+  console.log("Trust source:", result.keySource); // "caller" or "embedded"
 }
 ```
 
-### 2a. Streaming Batch Signing & Verification
+For V2, provide an `ExpectedSignerV2` built from a trusted key source. When no trusted public key is supplied, verification can use the record's embedded keys; the result reports `keySource: "embedded"`. Embedded keys establish self-consistency, not a real-world identity.
 
-The 1.6.0 client exposes the core streaming batch APIs without changing the
-existing buffered methods. Pass one-shot byte sources (for example
-`Blob.stream()`) and the known source length so the core can detect truncated
-or overlong input.
+### File signing
+
+Embedded and detached file signing also default to V2.
+
+```typescript
+const signed = await client.signFile(file, {
+  contentType: "application/pdf",
+  hashAlgorithm: "sha-256",
+  // algorithms: ["classic:ed25519", "pq:ml-dsa-87"],
+});
+
+const verified = await client.verifyFile(signed.blob, {
+  key: trustedMajikKey,
+});
+
+if (verified.valid) {
+  console.log(verified.fileVerification?.policyIntegrity);
+  console.log(verified.fileVerification?.versionChainIntegrity);
+  console.log(verified.fileVerification?.sealIntegrity);
+}
+```
+
+For multi-signer files, pass all trusted participants through `expectedSigners`. When this list is supplied, every signer must be present in the trusted set unless `allowEmbeddedSigners: true` is explicitly enabled.
+
+```typescript
+const trustedSigners = [
+  MajikSignatureClient.expectedSignerFromKey(issuerKey),
+  MajikSignatureClient.expectedSignerFromKey(approverKey),
+];
+
+const verified = await client.verifyFile(signed.blob, {
+  expectedSigners: trustedSigners,
+});
+```
+
+Detached signing returns the clean file bytes and a separate `.mjksig` sidecar:
+
+```typescript
+const detached = await client.signFileDetached(file);
+await saveFile("document.mjksig", detached.mjksig);
+```
+
+### V2 envelope and signer information
+
+The V2-specific accessors keep arbitrary key IDs and tagged hashes intact:
+
+- `getV2Envelope()` and `getV2EnvelopeInfo()`
+- `getV2Allowlist()` and `getV2Signatories()`
+- `expectedSignerFromKey()` and `buildExpectedSignersV2()`
+
+The existing `getAllowlist()`, `getSignatories()`, and related V1-shaped helpers remain available as compatibility projections. They only represent a V2 signer when its key set can be losslessly projected to the legacy Ed25519 + ML-DSA-87 shape. Use the V2 accessors for other algorithms.
+
+### File versions, policies, and seals
+
+V2 file envelopes support algorithm-tagged content hashes, unified signer/algorithm policies, and file-version chain commitments.
+
+- `verifyFile()` returns the full V2 result, including per-signer results, key source, policy integrity, version-chain integrity, and seal integrity.
+- `verifyFileChain()` exposes those V2 integrity checks and latest-file signature results.
+- `seal()`, `verifySeal()`, `getSealInfo()`, and `isSealed()` dispatch across V1 and V2.
+- `verifyFileRevisions()` and `verifyFileRevisionsDetached()` remain V1 historical-payload verifiers. The current core SDK does not yet expose a V2 operation that checks each supplied prior-revision file's bytes; for V2 use `verifyFileChain()` to validate the envelope's version-chain commitment and the latest signed file.
+
+The current core SDK does not yet expose a V2-aware signature-strip operation. `stripSignature()` therefore remains a V1 operation and explicitly rejects V2 files rather than modifying them unsafely.
+
+### V2 TSA and SignRoom
+
+The client wraps V2 TSA issuance, attachment, and verification:
+
+- `signTSA()` issues a token using a local TSA signing account.
+- `attachTSA()` attaches a V2 token to a V2 signature record.
+- `verifyTSA()` validates token consistency and, when supplied, the trusted TSA key.
+
+V2 SignRoom support is available through `signSessionFile()` and `verifySessionFile()`. Verification requires caller-supplied session contexts and trusted participant keys. Session-context and TSA trust results are retained in the SDK response.
+
+Experimental image-stamp inspection uses the SDK's `@majikah/majik-signature/experimental/stamp` export. The client's encrypted reusable stamp manager remains a separate ML-KEM-backed storage feature.
+
+## V1 compatibility
+
+The client continues to parse, serialize, and verify V1 signature records. V1 writing is opt-in:
+
+```typescript
+const legacySignature = await client.signContent("Legacy payload", {
+  protocolVersion: 1,
+});
+
+const trustedLegacyKeys =
+  MajikSignatureClient.expectedSignerV1FromKey(trustedMajikKey);
+
+const result = await client.verify(
+  "Legacy payload",
+  legacySignature,
+  trustedLegacyKeys,
+);
+```
+
+The default `expectedSignerFromKey()` now returns the V2 algorithm-indexed key descriptor. Use `expectedSignerV1FromKey()` only when working with legacy V1 APIs.
+
+V1 envelope/map and revision-order helpers remain available for existing data. The current `@majikah/majik-signature@2.0.2` release does not yet expose V2-native MJKSMAP batch signing, streaming map verification, map co-signing, or map-order verification. The client's existing `signBatchDetached()`, `signBatchDetachedStream()`, `verifyMjksMap()`, `verifyMjksMapStream()`, and map-order APIs therefore remain V1 compatibility APIs; they do not create or verify V2 maps.
+
+The client-level `batchSignFiles()` helper fans out regular file-signing operations and defaults each file to V2. It is not a replacement for the core SDK's MJKSMAP batch protocol.
+
+## Contacts and trusted signers
+
+Account-based V2 verification resolves generic V2 signer descriptors directly from `MajikKey`. Until the separate `majik-contact` key-schema migration is complete, contact-based signing-key resolution bridges the currently persisted Ed25519 and ML-DSA-87 public-key fields to `ExpectedSignerV2`. ML-KEM contact encryption keys are never used as signature verification keys.
+
+For algorithm-agile contact key resolution, use local `MajikKey` objects or provide an `ExpectedSignerV2` explicitly until the contact migration is integrated.
+
+## Existing capabilities
+
+The client continues to provide:
+
+- MajikKey account creation, import/export, lock/unlock, and active-account handling.
+- Contact and group CRUD, favorites, and blocked lists.
+- Encrypted reusable stamp storage and decryption.
+- History records, backup/restore, and storage-adapter integration.
+- Buffered file operations and the existing V1 streaming MJKSMAP compatibility flows.
+
+### V1 streaming MJKSMAP behavior
+
+The 1.6.0 streaming batch wrappers remain supported for V1 MJKSMAP operations. Pass one-shot byte sources and the known source length:
 
 ```typescript
 const signed = await client.signBatchDetachedStream(
@@ -93,112 +199,24 @@ const signed = await client.signBatchDetachedStream(
 if (signed.mode === "map") {
   await saveFile("batch.mjksmap", signed.mapBlob);
 }
-
-const verified = await client.verifyMjksMapStream(
-  signed.mapBlob,
-  selectedFiles.map((file) => ({
-    path: file.relativePath,
-    source: file.blob.stream(),
-    totalBytes: file.blob.size,
-  })),
-  { key: trustedSignerKey },
-);
 ```
 
-Streaming MJKSMAP verification requires a trusted `key`, `contactId`, or
-`address`. This keeps the streaming verification path anchored to a resolved
-public-key identity. Use the existing `verifyMjksMap()` method when self-reported
-envelope-key verification is required.
+Streaming MJKSMAP verification requires a trusted key, contact, or address. Files are consumed sequentially, and these detached batch APIs operate on the exact canonical bytes supplied; they do not strip embedded signatures or rewrite files.
 
-Files are consumed sequentially. These detached batch APIs sign or verify the
-exact canonical bytes supplied; they do not strip embedded signatures or apply
-native format-aware rewrites. Keep using `signFile()`, `signFileDetached()`,
-and the existing Rust/Tauri path-streaming APIs for format-aware file handling.
+The client applies preflight limits before consuming a stream: up to 10,000 files, manifest paths up to 4,096 UTF-16 code units, MIME metadata up to 1,024 code units, and non-negative safe-integer byte limits. The core SDK remains responsible for MJKSMAP/MJKSIG parsing, envelope validation, cryptographic checks, and stream hashing.
 
-### 3. Contact Management
+## Security
 
-Add external contacts and organize them into groups for streamlined verification.
+Verification against an embedded key set is not equivalent to identity authentication. Resolve keys through trusted channels, and inspect `keySource` in file-verification results before making authorization decisions. When verifying multi-signer envelopes, provide the full trusted signer set unless embedded-key verification is explicitly acceptable.
 
-```typescript
-// Import a contact from a compressed base64 string
-const contact = await client.importContactCompressed(base64ContactString);
+Do not treat signed files as safe to open, render, extract, or execute. Apply application-level file-type, size, and authorization policy before processing. Keep private keys and recovery phrases secret, and avoid logging source contents or key material.
 
-// Add the contact to a custom group
-const myGroup = await client.createGroup("group_1", "Trusted Signers");
-await client.addContactToGroup(myGroup.id, contact.id);
-```
-
-### 4. Encrypted Stamps
-
-Create an encrypted asset (like an image signature) that is safely stored at rest and decrypted on the fly using ML-KEM.
-
-```typescript
-// Create a new image stamp
-const stamp = await client.createStamp(
-    imageBytes, 
-    "image", 
-    "My Primary Signature", 
-    { mimeType: "image/png" }
-);
-
-// Decrypt content later for injection into a document
-const decryptedBytes = await client.decryptStampContent(stamp.id);
-```
-
-### 5. App Data Backups
-
-Export or restore supported application state—including contacts, stamps, and preferences—using the client's portable backup format.
-
-```typescript
-// Export
-const backupBlob = await client.backupAppData();
-
-// Restore
-const restoreResults = await client.restoreAppData(backupBlob);
-console.log(`Restored ${restoreResults.contacts} contacts.`);
-```
-
-
-
-## Input bounds and streaming behavior
-
-The 1.6.0 streaming batch wrappers apply client-side checks before unlocking a signing account or consuming a source:
-
-- Up to 10,000 files per batch, matching the core MJKSMAP entry limit.
-- Manifest paths are limited to 4,096 UTF-16 code units and reject unsafe control characters and `..` path segments after core-compatible normalization.
-- Optional MIME metadata is limited to 1,024 UTF-16 code units and rejects control characters.
-- Optional `totalBytes` declarations must be non-negative safe integers. The core hasher checks the actual stream against that declared length.
-- `streaming.maxBytes`, when supplied, must be a non-negative safe integer and is enforced per file by the core streaming hasher.
-- Sources are consumed sequentially. The core streaming policy defaults to 1 MiB chunks and supports its documented 64 KiB–64 MiB chunk range.
-
-The core library remains responsible for MJKSMAP/MJKSIG parsing, envelope validation, cryptographic input checks, and stream hashing. The client deliberately does not duplicate those parsers. The MJKSMAP format has separate core limits, including a 16 MiB CBOR payload and a 10,000-entry manifest.
-
-## Security and trust boundaries
-
-Signature verification establishes that bytes verify against the supplied public keys; it does not independently establish who controls those keys. Resolve keys through a trusted channel or local contact directory and check the signer identity before making authorization decisions. Streaming MJKSMAP verification therefore requires a trusted signer key/contact/address. Buffered verification retains its separate self-reported-key mode.
-
-These APIs do not make untrusted files safe to open, render, extract, or execute. Apply application-level file-type, size, and authorization policy before processing. Keep private keys and recovery phrases secret, and avoid logging source contents or key material. The TypeScript streaming batch API signs the exact canonical bytes supplied by the caller; it does not strip embedded signature metadata or perform format-aware rewriting.
-
-See [SECURITY.md](SECURITY.md) for vulnerability reporting guidance and [CHANGELOG.md](CHANGELOG.md) for release notes.
+See [SECURITY.md](SECURITY.md) for vulnerability reporting and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## License
 
 [Apache-2.0](LICENSE) — free for personal and commercial use.
 
 ---
-## Author
 
 Developed by **Josef Elijah Fabian (Zelijah)** | [Majikah Solutions OPC](https://majikah.solutions/about)
-
-## About the Developer
-
-- **Developer**: Josef Elijah Fabian
-- **GitHub**: [https://github.com/jedlsf](https://github.com/jedlsf)
-- **Project Repository**: [https://github.com/Majikah/majik-signature-client](https://github.com/Majikah/majik-signature-client)
-
----
-
-## Contact
-
-- **Business Email**: [business@thezelijah.world](mailto:business@thezelijah.world)
-- **Official Website**: [https://www.thezelijah.world](https://www.thezelijah.world)
