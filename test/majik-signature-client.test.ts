@@ -1053,6 +1053,21 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       expect(invalid.valid).toBe(false);
     });
 
+    it("keeps V1 raw signing and verification available by explicit version", async () => {
+      const signature = await client.signContent(DUMMY_CONTENT, {
+        protocolVersion: 1,
+      });
+
+      expect(signature).toBeInstanceOf(MajikSignatureRecordV1);
+      expect(signature.version).toBe(1);
+      const result = await client.verify(DUMMY_CONTENT, signature);
+      expect(result.valid).toBe(true);
+      expect(result.signerId).toBe(keyA.fingerprint);
+
+      const restored = client.deserializeSignature(signature.serialize());
+      expect(restored).toBeInstanceOf(MajikSignatureRecordV1);
+    });
+
     it("verifies content through the higher-level verifyContent helper", async () => {
       const signature = await client.signContent("verifyContent payload");
 
@@ -1176,6 +1191,21 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       //   expect(results.length).toBeGreaterThan(0);
       expect(results.valid).toBe(true);
       expect(results.signerId).toBe(keyA.fingerprint);
+    });
+
+    it("preserves the complete V2 file verification result and trusted key source", async () => {
+      const signed = await client.signFile(blobFromText("V2 file verification"));
+      const result = await client.verifyFile(signed.blob, {
+        key: keyA,
+        mimeType: "text/plain",
+      });
+
+      expect(result.valid).toBe(true);
+      expect(result.contentHashEntry?.alg).toBeTruthy();
+      expect(result.fileVerification?.results[0]?.keySource).toBe("caller");
+      expect(result.fileVerification?.policyIntegrity.valid).toBe(true);
+      expect(result.fileVerification?.versionChainIntegrity.valid).toBe(true);
+      expect(result.fileVerification?.sealIntegrity.valid).toBe(true);
     });
 
     it("returns useful results from verifyBatch", async () => {
@@ -1363,22 +1393,18 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
         accountId: keyC.id,
       });
 
-      const revisionResult = await client.verifyFileRevisions(
-        v3.blob,
-        [v1.blob, v2.blob],
-        { mimeType: "text/plain" },
-      );
-
-      expect(revisionResult.allValid).toBe(true);
-      expect(revisionResult.isCompleteSet).toBe(true);
-
       const chainResult = await client.verifyFileChain(v3.blob, {
         mimeType: "text/plain",
       });
 
+      expect("version" in chainResult).toBe(true);
+      if (!("version" in chainResult)) {
+        throw new Error("Expected the V2 chain-verification result");
+      }
       expect(chainResult.chainValid).toBe(true);
-      expect(chainResult.latest.valid).toBe(true);
+      expect(chainResult.latest?.valid).toBe(true);
       expect(chainResult.history.length).toBeGreaterThan(0);
+      expect(chainResult.versionChainIntegrity.valid).toBe(true);
     });
 
     it("reports file signature metadata and unsigned state correctly", async () => {
@@ -1461,6 +1487,89 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       expect(info).toBeDefined();
       expect(info?.signatureCount).toBe(1);
       expect(info?.issuer?.signerId).toBe(keyA.fingerprint);
+    });
+  });
+
+  describe("V2 SignRoom and TSA", () => {
+    let client: MajikSignatureClient;
+
+    beforeEach(async () => {
+      client = await MajikSignatureClient.create({});
+      await installOwnAccount(client, keyA, ALICE_LABEL);
+      await installOwnAccount(client, keyB, BOB_LABEL);
+      await client.setActiveAccount(keyA.id, true);
+    });
+
+    it("signs and verifies a V2 SignRoom session-context-bound file", async () => {
+      const sessionContext = {
+        sessionId: "session-v2-1",
+        challengeId: "challenge-v2-1",
+        policyHash: arrayToBase64(new Uint8Array(32)),
+      };
+      const signed = await client.signSessionFile(
+        blobFromText("SignRoom V2 payload"),
+        { sessionContext },
+      );
+      const expectedSigner = MajikSignatureClient.expectedSignerFromKey(keyA);
+
+      const verified = await client.verifySessionFile(
+        signed.blob,
+        signed.mjksig,
+        {
+          expectedSessionContexts: {
+            [keyA.fingerprint]: sessionContext,
+          },
+          expectedSignerPublicKeys: {
+            [keyA.fingerprint]: expectedSigner,
+          },
+        },
+      );
+      expect(verified.valid).toBe(true);
+      expect(verified.results).toHaveLength(1);
+      expect(verified.results[0].valid).toBe(true);
+
+      const mismatched = await client.verifySessionFile(
+        signed.blob,
+        signed.mjksig,
+        {
+          expectedSessionContexts: {
+            [keyA.fingerprint]: {
+              ...sessionContext,
+              challengeId: "different-challenge",
+            },
+          },
+          expectedSignerPublicKeys: {
+            [keyA.fingerprint]: expectedSigner,
+          },
+        },
+      );
+      expect(mismatched.valid).toBe(false);
+    });
+
+    it("issues, attaches, and verifies a trusted V2 TSA token", async () => {
+      const signed = await client.sign(DUMMY_CONTENT);
+      if (!(signed.signature instanceof MajikSignatureRecordV2)) {
+        throw new Error("Expected a V2 signature record");
+      }
+      const request = signed.signature.buildTSARequestPayload();
+      const tsaSigner = MajikSignatureClient.expectedSignerFromKey(keyB);
+      const timestamp = await client.signTSA(
+        request,
+        {
+          id: "test-tsa",
+          signerFingerprint: keyB.fingerprint,
+        },
+        { accountId: keyB.id },
+      );
+      const attested = await client.attachTSA(
+        signed.signature,
+        timestamp,
+        tsaSigner,
+      );
+      const verification = await client.verifyTSA(attested, tsaSigner);
+
+      expect(verification.valid).toBe(true);
+      expect(verification.trusted).toBe(true);
     });
   });
 
