@@ -6,6 +6,8 @@ Version 2.0 uses **Majik Signature V2 by default** for new content and file sign
 
 ## Installation
 
+Requires Node.js **22.12.0 or newer**, matching the runtime requirement of Majik Signature 2.0.2.
+
 ```bash
 npm install @majikah/majik-signature-client
 ```
@@ -211,7 +213,7 @@ Verification against an embedded key set is not equivalent to identity authentic
 
 Do not treat signed files as safe to open, render, extract, or execute. Apply application-level file-type, size, and authorization policy before processing. Keep private keys and recovery phrases secret, and avoid logging source contents or key material.
 
-See [SECURITY.md](SECURITY.md) for vulnerability reporting and [CHANGELOG.md](CHANGELOG.md) for release notes.
+See [API_REFERENCE.md](API_REFERENCE.md) for the public API surface, [MIGRATION_V2.md](MIGRATION_V2.md) for migration status, [SECURITY.md](SECURITY.md) for vulnerability reporting, and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## License
 
