@@ -2198,7 +2198,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       });
       if (!("map" in cosigned)) throw new Error("Expected a V2 co-signed map");
 
-      const verified = await client.verifyMjksMap(
+      const verified = (await client.verifyMjksMap(
         cosigned.mapBlob,
         files,
         {
@@ -2208,9 +2208,8 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
           ],
           requireAllPresent: true,
         },
-      );
-      expect("summary" in verified && verified.summary.allValid).toBe(true);
-      if (!("summary" in verified)) throw new Error("Expected V2 map verification results");
+      )) as MjksMapVerifyResultV2;
+      expect(verified.summary.allValid).toBe(true);
 
       const hashes = verified.results.flatMap((entry) =>
         (entry.verification?.results ?? []).map((signature) => signature.contentHash?.alg),
