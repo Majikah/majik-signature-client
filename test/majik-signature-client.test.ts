@@ -7,6 +7,7 @@ import { MajikKey } from "@majikah/majik-key";
 import { MajikContact } from "@majikah/majik-contact";
 import {
   MajikSignature,
+  MajikSignatureMapV2,
   MajikSignatureEnvelopeV2,
   MajikSignatureRecordV1,
   MajikSignatureRecordV2,
@@ -14,7 +15,7 @@ import {
 
 import {
   MajikSignatureClient,
-  type MjksMapVerifyResult,
+  type MjksMapVerifyResultV2,
 } from "../src/majik-signature-client";
 import { getTestKey } from "./helpers/crypto";
 import {
@@ -1848,14 +1849,51 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       }
 
       expect(result.map.size).toBe(2);
+      expect(result.map).toBeInstanceOf(MajikSignatureMapV2);
+      expect(result.map.toJSON().version).toBe(2);
+      expect(result.map.entries[0].contentHash.alg).toBeTruthy();
       expect(await client.isMjksMap(result.mapBlob)).toBe(true);
 
       const map = await client.readMjksMap(result.mapBlob);
+      expect(map).toBeInstanceOf(MajikSignatureMapV2);
       expect(map.size).toBe(2);
 
       const described = await client.describeMjksMap(result.mapBlob);
+      expect(described.version).toBe(2);
       expect(described.size).toBe(2);
       expect(described.files).toHaveLength(2);
+    });
+
+    it("keeps V1 batch output available and imports legacy maps into V2", async () => {
+      const legacy = await client.signBatchDetached(files, {
+        protocolVersion: 1,
+      });
+      expect(legacy.mode).toBe("map");
+      if (legacy.mode !== "map") {
+        throw new Error("Expected legacy V1 MJKSMAP output");
+      }
+
+      const v1Map = await client.readMjksMap(legacy.mapBlob, {
+        protocolVersion: 1,
+      });
+      expect(v1Map.size).toBe(2);
+
+      const normalized = await client.readMjksMap(legacy.mapBlob);
+      expect(normalized).toBeInstanceOf(MajikSignatureMapV2);
+      expect(normalized.toJSON().version).toBe(2);
+      expect(normalized.size).toBe(2);
+
+      const checked = await client.verifyMjksMap(
+        legacy.mapBlob,
+        files,
+        {
+          protocolVersion: 1,
+          key: keyA,
+          requireAllPresent: true,
+        },
+      );
+      expect(checked.trustedKeys).toBe(true);
+      expect(checked.results.every((entry) => entry.status === "verified")).toBe(true);
     });
 
     it("supports separate detached batch output", async () => {
@@ -2042,7 +2080,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
         throw new Error("Expected map batch result");
       }
 
-      const result: MjksMapVerifyResult = await client.verifyMjksMap(
+      const result: MjksMapVerifyResultV2 = await client.verifyMjksMap(
         signed.mapBlob,
         files,
         { key: keyA, requireAllPresent: true },
@@ -2052,7 +2090,10 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       expect(result.missingFromBatch).toHaveLength(0);
       expect(result.results).toHaveLength(2);
       expect(result.results.every((r) => r.status === "verified")).toBe(true);
-      expect(result.summary).toBeDefined();
+      expect(result.results[0].verification?.policyIntegrity.valid).toBe(true);
+      expect(result.results[0].verification?.versionChainIntegrity.valid).toBe(true);
+      expect(result.results[0].verification?.results[0].keySource).toBe("caller");
+      expect(result.summary.allValid).toBe(true);
     });
 
     it("verifies an MJKS map in self-reported mode and reports missing files", async () => {
@@ -2084,7 +2125,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
 
       expect(result.results[0].status).toBe("tampered");
       expect(result.results[0].reason).toContain(
-        "File content no longer matches what was signed",
+        "digest recorded at this manifest path",
       );
     });
 
@@ -2112,9 +2153,11 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
     });
 
     it("round-trips map order verification", async () => {
-      const first = await client.signBatchDetached(files);
+      const first = await client.signBatchDetached(files, {
+        protocolVersion: 1,
+      });
       if (first.mode !== "map") {
-        throw new Error("Expected map batch result");
+        throw new Error("Expected V1 map batch result");
       }
 
       const result = await client.verifyMjksMapOrder(
