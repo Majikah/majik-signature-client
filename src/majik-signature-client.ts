@@ -2204,46 +2204,93 @@ export class MajikSignatureClient extends MajikKeyClient<
   async signFile(
     file: FileLike,
     options?: {
+      protocolVersion?: 1 | 2;
       contentType?: string;
       timestamp?: string;
       mimeType?: string;
       accountId?: string;
-      expectedSigners?: ExpectedSigner[];
+      expectedSigners?: Array<ExpectedSigner | ExpectedSignerV2>;
       validUntil?: string;
-      /** Pre-stamp original, when the current file's embedded envelope was
-       *  destroyed by a wholesale re-encode (PDF flatten, image re-render,
-       *  audio re-mux). Lets the prior signature chain be recovered. */
+      /** Existing V2 signed file whose revision chain should be continued. */
       priorSignedFile?: Blob;
+      /** Existing V2 envelope to extend when the source file has no envelope. */
+      existingEnvelope?: EnvelopeInputV2;
+      /** Exact revision details supplied by an application workflow. */
+      fileVersion?: FileVersionV2Input;
+      /** V2 signing algorithms; defaults to the core SDK's hybrid profile. */
+      algorithms?: readonly KeyId[];
+      /** V2 content and commitment hash algorithm. */
+      hashAlgorithm?: HashAlgorithmId;
+      /** Unified V2 signer and algorithm admission policy. */
+      policy?: EnvelopePolicyOptionsV2;
       /** Optional note attached to this specific revision. */
       message?: string;
       saveHistory?: boolean;
     },
     source: HistorySource = HistorySources.SYSTEM,
-  ): Promise<Awaited<ReturnType<typeof MajikSignature.signFile>>> {
+  ): Promise<SignFileV2Result | Awaited<ReturnType<typeof MajikSignature.signFile>>> {
     return this._withSigningKey(options?.accountId, "signFile", async (key) => {
-      const signedResponse = await MajikSignature.signFile(file, key, {
-        contentType: options?.contentType,
-        timestamp: options?.timestamp,
-        mimeType: options?.mimeType,
-        expectedSigners: options?.expectedSigners,
-        validUntil: options?.validUntil,
-        priorSignedFile: options?.priorSignedFile,
-        message: options?.message,
-      });
+      const protocolVersion = options?.protocolVersion ?? 2;
+      let signedResponse: SignFileV2Result | Awaited<ReturnType<typeof MajikSignature.signFile>>;
+
+      if (protocolVersion === 1) {
+        const legacySigners = (options?.expectedSigners ?? []).map((signer) =>
+          this._asLegacyExpectedSigner(signer),
+        );
+        signedResponse = await MajikSignature.signFile(file, key, {
+          contentType: options?.contentType,
+          timestamp: options?.timestamp,
+          mimeType: options?.mimeType,
+          expectedSigners: legacySigners,
+          validUntil: options?.validUntil,
+          priorSignedFile: options?.priorSignedFile,
+          message: options?.message,
+        });
+      } else {
+        let existingEnvelope = options?.existingEnvelope;
+        if (options?.priorSignedFile) {
+          const prior = await MajikSignatureCore.extractEnvelope(
+            options.priorSignedFile,
+            { mimeType: options.mimeType },
+          );
+          if (!prior.envelope) {
+            throw new Error(
+              "priorSignedFile must contain a V2 envelope. Use protocolVersion: 1 for a legacy V1 revision chain.",
+            );
+          }
+          existingEnvelope ??= prior.envelope;
+        }
+        const expectedSigners = options?.expectedSigners?.map((signer) =>
+          this._asExpectedSignerV2(signer),
+        );
+        signedResponse = await MajikSignatureCore.signFile(file, key, {
+          contentType: options?.contentType,
+          timestamp: options?.timestamp,
+          mimeType: options?.mimeType,
+          expectedSigners,
+          validUntil: options?.validUntil,
+          existingEnvelope,
+          fileVersion: options?.fileVersion,
+          algorithms: options?.algorithms,
+          hashAlgorithm: options?.hashAlgorithm,
+          policy: options?.policy,
+          message: options?.message,
+        });
+      }
 
       const signedBytes = new Uint8Array(
         await signedResponse.blob.arrayBuffer(),
       );
-
       const recordHistory = options?.saveHistory ?? true;
+      const hash = signatureHashMetadata(signedResponse.signature);
 
       this._recordHistory(key.fingerprint, {
-        reference_id: signedResponse.signature.contentHash,
+        reference_id: hash.historyReference,
         historyType: HistoryTypes.SIGN,
         status: HistoryStatuses.SUCCESS,
         source,
         operation: {
-          digest: signedResponse.signature.contentHash,
+          digest: hash.historyReference,
           detached: false,
           sealed: false,
           tsa: false,
@@ -2257,73 +2304,121 @@ export class MajikSignatureClient extends MajikKeyClient<
     });
   }
 
-  /**
-   * Sign a file with a detached signature envelope.
-   *
-   * @example
-   *     const { blob: signedPdf } = await majik.signFileDetached(pdfBlob);
-   *
-   * @example — non-active account
-   *     const { blob } = await majik.signFileDetached(wavBlob, { accountId: "acc_xyz" });
-   * @param file - Input file or Blob-like value to sign, verify, inspect, or transform.
-   * @param options - Optional operation-specific settings.
-   * @param source - History source recorded for the operation.
-   * @returns The result of the sign file detached operation (`Promise<Awaited<ReturnType<typeof MajikSignature.signFileDetached>>>`).
-   */
-
   async signFileDetached(
     file: FileLike,
     options?: {
+      protocolVersion?: 1 | 2;
       contentType?: string;
       timestamp?: string;
       mimeType?: string;
       accountId?: string;
-      expectedSigners?: ExpectedSigner[];
+      expectedSigners?: Array<ExpectedSigner | ExpectedSignerV2>;
       validUntil?: string;
-      existingEnvelope?: EnvelopeInput;
-      tsa?: MajikTimestamp;
-      /** The file as previous signers signed it, BEFORE this signer's own
-       *  modification (e.g. a stamp). Requires existingEnvelope. */
+      existingEnvelope?: EnvelopeInput | EnvelopeInputV2;
+      tsa?: MajikTimestamp | MajikTimestampV2;
+      trustedTsaSigner?: ExpectedSignerV2;
       priorFile?: FileLike;
-      /** Optional revision note recorded in the fileVersions entry. */
+      algorithms?: readonly KeyId[];
+      hashAlgorithm?: HashAlgorithmId;
+      policy?: EnvelopePolicyOptionsV2;
+      fileVersion?: FileVersionV2Input;
       message?: string;
     },
     source: HistorySource = HistorySources.SYSTEM,
-  ): Promise<Awaited<ReturnType<typeof MajikSignature.signFileDetached>>> {
+  ): Promise<SignFileDetachedV2Result | Awaited<ReturnType<typeof MajikSignature.signFileDetached>>> {
     return this._withSigningKey(
       options?.accountId,
       "signFileDetached",
       async (key) => {
-        const signedResponse = await MajikSignature.signFileDetached(
-          file,
-          key,
-          {
+        const protocolVersion = options?.protocolVersion ?? 2;
+        let signedResponse: SignFileDetachedV2Result | Awaited<ReturnType<typeof MajikSignature.signFileDetached>>;
+
+        if (protocolVersion === 1) {
+          const legacySigners = (options?.expectedSigners ?? []).map((signer) =>
+            this._asLegacyExpectedSigner(signer),
+          );
+          if (options?.tsa && "payloadVersion" in options.tsa) {
+            throw new TypeError("V1 detached signing requires a V1 MajikTimestamp");
+          }
+          signedResponse = await MajikSignature.signFileDetached(file, key, {
             contentType: options?.contentType,
             timestamp: options?.timestamp,
             mimeType: options?.mimeType,
-            expectedSigners: options?.expectedSigners,
-            existingEnvelope: options?.existingEnvelope,
-            tsa: options?.tsa,
+            expectedSigners: legacySigners,
+            existingEnvelope: options?.existingEnvelope as EnvelopeInput | undefined,
+            tsa: options?.tsa as MajikTimestamp | undefined,
             validUntil: options?.validUntil,
             priorFile: options?.priorFile,
             message: options?.message,
-          },
-        );
+          });
+        } else {
+          let existingEnvelope = options?.existingEnvelope as EnvelopeInputV2 | undefined;
+          if (options?.priorFile && !existingEnvelope) {
+            const prior = await MajikSignatureCore.extractEnvelope(
+              options.priorFile,
+              { mimeType: options.mimeType },
+            );
+            if (!prior.envelope) {
+              throw new Error(
+                "priorFile must contain a V2 envelope. Use protocolVersion: 1 for a legacy V1 detached revision chain.",
+              );
+            }
+            existingEnvelope = prior.envelope;
+          }
+          const expectedSigners = options?.expectedSigners?.map((signer) =>
+            this._asExpectedSignerV2(signer),
+          );
+          let response = await MajikSignatureCore.signFileDetached(file, key, {
+            contentType: options?.contentType,
+            timestamp: options?.timestamp,
+            mimeType: options?.mimeType,
+            expectedSigners,
+            validUntil: options?.validUntil,
+            existingEnvelope,
+            algorithms: options?.algorithms,
+            hashAlgorithm: options?.hashAlgorithm,
+            policy: options?.policy,
+            fileVersion: options?.fileVersion,
+            message: options?.message,
+          });
 
-        const envelopeBytes = signedResponse.envelope.toMJKSIGBytes();
+          if (options?.tsa) {
+            if (!("payloadVersion" in options.tsa)) {
+              throw new TypeError("V2 detached signing requires a V2 timestamp token");
+            }
+            const signature = await response.signature.withTSA(
+              options.tsa as MajikTimestampV2,
+              options.trustedTsaSigner,
+            );
+            const envelope = response.envelope.withSignature(signature);
+            response = {
+              ...response,
+              signature,
+              envelope,
+              mjksig: envelope.toMJKSIG(),
+            };
+          }
+          signedResponse = response;
+        }
+
+        const hash = signatureHashMetadata(signedResponse.signature);
+        const envelopeBytes =
+          "mjksig" in signedResponse
+            ? new Uint8Array(await signedResponse.mjksig.arrayBuffer())
+            : signedResponse.envelope.toMJKSIGBytes();
 
         this._recordHistory(key.fingerprint, {
-          reference_id: signedResponse.signature.contentHash,
+          reference_id: hash.historyReference,
           historyType: HistoryTypes.SIGN,
           status: HistoryStatuses.SUCCESS,
           source,
           operation: {
-            digest: signedResponse.signature.contentHash,
+            digest: hash.historyReference,
             detached: true,
             sealed: false,
             tsa: !!options?.tsa,
           },
-          signerCount: 1,
+          signerCount: signedResponse.envelope.signatures.length,
           data: envelopeBytes,
           identity: this._identityFromKey(key),
         }).catch((err) => console.warn(err));
@@ -2333,105 +2428,6 @@ export class MajikSignatureClient extends MajikKeyClient<
     );
   }
 
-  /**
-   * Sign multiple files with one account in a single unlock.
-   * Per-file failures are returned in `error`, not thrown; unlock/key failures
-   * (no account, no signing keys) still throw, as before.
-   * @param files - Collection of files to process as a batch.
-   * @param options - Optional operation-specific settings.
-   * @param source - History source recorded for the operation.
-   * @returns The result of the batch sign files operation (`Promise< Array<{ blob: Blob | null; signature: MajikSignature | null; serialized: string | null; handler: string | null; mimeType: string | null; error: Error | null; }> >`).
-   */
-  async batchSignFiles(
-    files: Array<{
-      file: Blob;
-      contentType?: string;
-      timestamp?: string;
-      mimeType?: string;
-      validUntil?: string;
-      /** Pre-stamp original, when the current file's embedded envelope was
-       *  destroyed by a wholesale re-encode (PDF flatten, image re-render,
-       *  audio re-mux). Lets the prior signature chain be recovered. */
-      priorSignedFile?: Blob;
-    }>,
-    options?: {
-      accountId?: string;
-      expectedSigners?: ExpectedSigner[];
-
-      /** Optional note attached to this specific revision. */
-      message?: string;
-    },
-    source: HistorySource = HistorySources.SYSTEM,
-  ): Promise<
-    Array<{
-      blob: Blob | null;
-      signature: MajikSignature | null;
-      serialized: string | null;
-      handler: string | null;
-      mimeType: string | null;
-      error: Error | null;
-    }>
-  > {
-    return this._withSigningKey(options?.accountId, "batchSignFiles", (key) =>
-      Promise.all(
-        files.map(
-          async ({
-            file,
-            contentType,
-            timestamp,
-            mimeType,
-            validUntil,
-            priorSignedFile,
-          }) => {
-            try {
-              const result = await MajikSignature.signFile(file, key, {
-                contentType,
-                timestamp,
-                mimeType,
-                validUntil,
-                priorSignedFile,
-                expectedSigners: options?.expectedSigners,
-                message: options?.message,
-              });
-
-              this._recordHistory(key.fingerprint, {
-                reference_id: result.signature.contentHash,
-                historyType: HistoryTypes.SIGN,
-                status: HistoryStatuses.SUCCESS,
-                source,
-                operation: {
-                  digest: result.signature.contentHash,
-                  detached: false,
-                  sealed: false,
-                  tsa: false,
-                },
-                signerCount: 1,
-              }).catch((err) => console.warn(err));
-
-              return {
-                blob: result.blob,
-                signature: result.signature,
-                serialized: result.signature.serialize(),
-                handler: result.handler,
-                mimeType: result.mimeType,
-                error: null,
-              };
-            } catch (err) {
-              this._emit("error", err, { context: "batchSignFiles" });
-              return {
-                blob: null,
-                signature: null,
-                serialized: null,
-                handler: null,
-                mimeType: null,
-                error: err instanceof Error ? err : new Error(String(err)),
-              };
-            }
-          },
-        ),
-      ),
-    );
-  }
   // ── Verification ──────────────────────────────────────────────────────────
 
   /**
@@ -4483,6 +4479,37 @@ export class MajikSignatureClient extends MajikKeyClient<
       this._emit("error", err, { context: "verifyMjksMapOrder" });
       throw err;
     }
+  }
+
+  /** Convert either supported signer descriptor into the V2 key-indexed form. */
+  private _asExpectedSignerV2(
+    signer: ExpectedSigner | ExpectedSignerV2,
+  ): ExpectedSignerV2 {
+    if ("keys" in signer) return signer;
+    return {
+      signerId: signer.signerId,
+      keys: [
+        { id: "classic:ed25519" as KeyId, publicKey: signer.edPublicKey },
+        { id: "pq:ml-dsa-87" as KeyId, publicKey: signer.mlDsaPublicKey },
+      ],
+    };
+  }
+
+  /** Convert a V2 signer descriptor into the legacy V1 expected-signer shape. */
+  private _asLegacyExpectedSigner(
+    signer: ExpectedSigner | ExpectedSignerV2,
+  ): ExpectedSigner {
+    if (!("keys" in signer)) return signer;
+    const ed = signer.keys.find((entry) => entry.id === "classic:ed25519");
+    const mlDsa = signer.keys.find((entry) => entry.id === "pq:ml-dsa-87");
+    if (!ed || !mlDsa) {
+      throw new TypeError("V1 signer descriptors require Ed25519 and ML-DSA-87 keys");
+    }
+    return {
+      signerId: signer.signerId,
+      edPublicKey: ed.publicKey,
+      mlDsaPublicKey: mlDsa.publicKey,
+    };
   }
 
   /**
