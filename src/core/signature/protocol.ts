@@ -13,6 +13,7 @@ import type {
   MajikSignatureJSON,
   MajikSignatureV2JSON,
   MajikHashJSON,
+  HashAlgorithmId,
 } from "@majikah/majik-signature";
 
 export type ClientSignatureRecord =
@@ -80,9 +81,14 @@ export function parseSignatureRecord(
 /** Keep the legacy string digest field while adding an algorithm-tagged V2 hash. */
 export function signatureHashMetadata(signature: ClientSignatureRecord): {
   contentHash: string;
-  contentHashAlgorithm?: string;
+  contentHashAlgorithm?: HashAlgorithmId;
   contentHashEntry?: MajikHashJSON;
   historyReference: string;
+  historyOperation: {
+    digest: string;
+    digestAlgorithm?: HashAlgorithmId;
+    digestEntry?: MajikHashJSON;
+  };
 } {
   if (isV2SignatureRecord(signature)) {
     const hash = signature.contentHash.toJSON();
@@ -91,11 +97,17 @@ export function signatureHashMetadata(signature: ClientSignatureRecord): {
       contentHashAlgorithm: hash.alg,
       contentHashEntry: hash,
       historyReference: `${hash.alg}:${hash.hash}`,
+      historyOperation: {
+        digest: hash.hash,
+        digestAlgorithm: hash.alg,
+        digestEntry: hash,
+      },
     };
   }
   return {
     contentHash: signature.contentHash,
     historyReference: signature.contentHash,
+    historyOperation: { digest: signature.contentHash },
   };
 }
 
@@ -109,4 +121,26 @@ export function parseHashHistoryReference(
     algorithm: reference.slice(0, separator),
     hash: reference.slice(separator + 1),
   };
+}
+
+
+/**
+ * Build backward-compatible history digest fields from a tagged V2 hash.
+ * Legacy records keep the historical plain digest string.
+ */
+export function historyDigestMetadata(
+  entry: MajikHashJSON | undefined,
+  fallbackDigest: string,
+): {
+  digest: string;
+  digestAlgorithm?: HashAlgorithmId;
+  digestEntry?: MajikHashJSON;
+} {
+  return entry
+    ? {
+        digest: entry.hash,
+        digestAlgorithm: entry.alg,
+        digestEntry: entry,
+      }
+    : { digest: fallbackDigest };
 }
