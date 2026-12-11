@@ -78,11 +78,13 @@ import type {
 import { MajikImageSignature } from "@majikah/majik-signature/experimental/stamp";
 import { arrayToBase64, base64ToUint8Array } from "./core/utils/utilities";
 import {
-  ClientSignatureRecord,
-  ClientSignatureJSON,
   isV2SignatureRecord,
   parseSignatureRecord,
   signatureHashMetadata,
+} from "./core/signature/protocol";
+import type {
+  ClientSignatureRecord,
+  ClientSignatureJSON,
 } from "./core/signature/protocol";
 
 import { AppBackUpData, MAJIK_API_RESPONSE } from "./core/types";
@@ -3314,13 +3316,19 @@ export class MajikSignatureClient extends MajikKeyClient<
     file: FileLike,
     options?: { mimeType?: string },
   ): Promise<ClientSignatureRecord[]> {
+    let v2Error: unknown;
     try {
       const extracted = await MajikSignatureCore.extractEnvelope(file, options);
       if (extracted.envelope) return [...extracted.envelope.signatures];
-
-      return MajikSignature.extractFrom(file, options);
     } catch (err) {
-      // A malformed/unsupported V2 payload must not be reinterpreted as V1.
+      v2Error = err;
+    }
+    try {
+      // The V1 parser must positively recognize V1 records before any legacy
+      // compatibility path is selected; this is parsing, not verification.
+      return await MajikSignature.extractFrom(file, options);
+    } catch (legacyError) {
+      const err = v2Error ?? legacyError;
       this._emit("error", err, { context: "extractSignature" });
       throw err;
     }
@@ -3356,11 +3364,17 @@ export class MajikSignatureClient extends MajikKeyClient<
     file: FileLike,
     options?: { mimeType?: string },
   ): Promise<boolean> {
+    let v2Error: unknown;
     try {
       const extracted = await MajikSignatureCore.extractEnvelope(file, options);
       if (extracted.envelope) return extracted.envelope.signatures.length > 0;
-      return MajikSignature.isSigned(file, options);
     } catch (err) {
+      v2Error = err;
+    }
+    try {
+      return await MajikSignature.isSigned(file, options);
+    } catch (legacyError) {
+      const err = v2Error ?? legacyError;
       this._emit("error", err, { context: "isFileSigned" });
       throw err;
     }
@@ -3451,8 +3465,18 @@ export class MajikSignatureClient extends MajikKeyClient<
     file: FileLike,
     options?: { mimeType?: string },
   ): Promise<MajikSignatureEnvelopeV2 | null> {
-    const extracted = await MajikSignatureCore.extractEnvelope(file, options);
-    return extracted.envelope;
+    try {
+      const extracted = await MajikSignatureCore.extractEnvelope(file, options);
+      return extracted.envelope;
+    } catch (v2Error) {
+      try {
+        const legacyRecords = await MajikSignature.extractFrom(file, options);
+        if (legacyRecords.length > 0) return null;
+      } catch {
+        // Preserve the V2 parser's error when neither protocol recognizes it.
+      }
+      throw v2Error;
+    }
   }
 
   /** Read V2 policy, signer, hash-algorithm, revision, and integrity metadata. */
@@ -4077,8 +4101,12 @@ export class MajikSignatureClient extends MajikKeyClient<
    */
   buildExpectedSigners(refs: readonly SignerRef[]): ExpectedSigner[] {
     return refs.map((ref) => {
-      if ("contactId" in ref)
+      if ("contactId" in ref) {
         return this._contactToExpectedSigner(ref.contactId);
+      }
+      if ("keys" in ref) {
+        return this._asLegacyExpectedSigner(ref);
+      }
       if (typeof (ref as ExpectedSigner).edPublicKey === "string") {
         return ref as ExpectedSigner;
       }
