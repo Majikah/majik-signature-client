@@ -3553,6 +3553,16 @@ export class MajikSignatureClient extends MajikKeyClient<
     options?: { mimeType?: string },
   ): Promise<ExpectedSigner[] | null> {
     try {
+      const v2Envelope = await this.getV2Envelope(file, options);
+      if (v2Envelope) {
+        return (v2Envelope.allowlist ?? []).map((signer) =>
+          this._asLegacyExpectedSigner(signer),
+        ).length
+          ? (v2Envelope.allowlist ?? []).map((signer) =>
+              this._asLegacyExpectedSigner(signer),
+            )
+          : null;
+      }
       return MajikSignature.getAllowlist(file, options);
     } catch (err) {
       this._emit("error", err, { context: "getAllowlist" });
@@ -3561,12 +3571,8 @@ export class MajikSignatureClient extends MajikKeyClient<
   }
 
   /**
-   * Check whether a MajikKey is permitted to add a signature to this file.
-   * @param file - Input file or Blob-like value to sign, verify, inspect, or transform.
-   * @param key - MajikKey used as the cryptographic identity for the operation.
-   * @param options - Optional operation-specific settings.
-   * @returns The result of the can sign operation (`Promise<ReturnType<typeof MajikSignature.canSign>>`).
-   * @throws {Error} When validation fails, required local data is unavailable, or the underlying operation cannot be completed.
+   * Check whether a key may sign an existing V1 or V2 envelope. For V2,
+   * admission and algorithm restrictions are evaluated by the core envelope.
    */
   async canSign(
     file: FileLike,
@@ -3574,6 +3580,26 @@ export class MajikSignatureClient extends MajikKeyClient<
     options?: { mimeType?: string },
   ): Promise<ReturnType<typeof MajikSignature.canSign>> {
     try {
+      const v2Envelope = await this.getV2Envelope(file, options);
+      if (v2Envelope) {
+        if (v2Envelope.isSealed) {
+          return { permitted: false, reason: "The V2 envelope is sealed" };
+        }
+        const signer = MajikSignatureCore.expectedSignerFromKey(key);
+        try {
+          v2Envelope.assertPolicyAllows(
+            signer.signerId,
+            signer.keys,
+            signer.keys.map((entry) => entry.id),
+          );
+          return { permitted: true };
+        } catch (error) {
+          return {
+            permitted: false,
+            reason: error instanceof Error ? error.message : String(error),
+          };
+        }
+      }
       return MajikSignature.canSign(file, key, options);
     } catch (err) {
       this._emit("error", err, { context: "canSign" });
@@ -3581,18 +3607,19 @@ export class MajikSignatureClient extends MajikKeyClient<
     }
   }
 
-  /**
-   * Returns true when the file has a restricted multi-sig envelope.
-   * @param file - Input file or Blob-like value to sign, verify, inspect, or transform.
-   * @param options - Optional operation-specific settings.
-   * @returns The result of the is multi sig operation (`Promise<boolean>`).
-   * @throws {Error} When validation fails, required local data is unavailable, or the underlying operation cannot be completed.
-   */
+  /** Whether a V1 or V2 file has a restricted signer policy or multiple signers. */
   async isMultiSig(
     file: FileLike,
     options?: { mimeType?: string },
   ): Promise<boolean> {
     try {
+      const v2Envelope = await this.getV2Envelope(file, options);
+      if (v2Envelope) {
+        return (
+          v2Envelope.policy?.signers.mode === "allowlist" ||
+          v2Envelope.signatures.length > 1
+        );
+      }
       return MajikSignature.isMultiSig(file, options);
     } catch (err) {
       this._emit("error", err, { context: "isMultiSig" });
@@ -3601,19 +3628,40 @@ export class MajikSignatureClient extends MajikKeyClient<
   }
 
   /**
-   * Core signatories method — returns all, signed, and pending arrays.
-   * @param file - Input file or Blob-like value to sign, verify, inspect, or transform.
-   * @param options - Optional operation-specific settings.
-   * @param filter - Optional signatory filter used to select a subset of envelope participants.
-   * @returns The result of the get signatories operation (`Promise<SignatoriesResult | null>`).
-   * @throws {Error} When validation fails, required local data is unavailable, or the underlying operation cannot be completed.
+   * Return a V1-compatible signatory status view for a V2 allowlisted envelope.
+   * The raw V2 keys and policy remain available from getV2Envelope().
    */
   async getSignatories(
     file: FileLike,
     options?: { mimeType?: string },
-    filter?: SignatoriesFilter,
+    filter: SignatoriesFilter = "all",
   ): Promise<SignatoriesResult | null> {
     try {
+      const v2Envelope = await this.getV2Envelope(file, options);
+      if (v2Envelope) {
+        if (!v2Envelope.allowlist) return null;
+        const signedById = new Map(
+          v2Envelope.signatures.map((signature) => [signature.signerId, signature]),
+        );
+        const all: SignatoryInfo[] = v2Envelope.allowlist.map((signer) => {
+          const legacySigner = this._asLegacyExpectedSigner(signer);
+          const signed = signedById.get(signer.signerId);
+          return {
+            signerId: signer.signerId,
+            edPublicKey: legacySigner.edPublicKey,
+            mlDsaPublicKey: legacySigner.mlDsaPublicKey,
+            hasSigned: !!signed,
+            ...(signed ? { signedAt: signed.timestamp } : {}),
+          };
+        });
+        const signed = all.filter((entry) => entry.hasSigned);
+        const pending = all.filter((entry) => !entry.hasSigned);
+        return {
+          all: filter === "signed" ? signed : filter === "pending" ? pending : all,
+          signed,
+          pending,
+        };
+      }
       return MajikSignature.getSignatories(file, options, filter);
     } catch (err) {
       this._emit("error", err, { context: "getSignatories" });
@@ -3621,56 +3669,47 @@ export class MajikSignatureClient extends MajikKeyClient<
     }
   }
 
-  /**
-   * Returns signatories who have already completed their signatures.
-   * @param file - Input file or Blob-like value to sign, verify, inspect, or transform.
-   * @param options - Optional operation-specific settings.
-   * @returns The result of the get signed signatories operation (`Promise<SignatoriesResult | null>`).
-   * @throws {Error} When validation fails, required local data is unavailable, or the underlying operation cannot be completed.
-   */
   async getSignedSignatories(
     file: FileLike,
     options?: { mimeType?: string },
   ): Promise<SignatoriesResult | null> {
-    try {
-      return MajikSignature.getSignedSignatories(file, options);
-    } catch (err) {
-      this._emit("error", err, { context: "getSignedSignatories" });
-      throw err;
-    }
+    return this.getSignatories(file, options, "signed");
   }
 
-  /**
-   * Returns signatories who are still pending in a multi-signature workflow.
-   * @param file - Input file or Blob-like value to sign, verify, inspect, or transform.
-   * @param options - Optional operation-specific settings.
-   * @returns The result of the get pending signatories operation (`Promise<SignatoriesResult | null>`).
-   * @throws {Error} When validation fails, required local data is unavailable, or the underlying operation cannot be completed.
-   */
   async getPendingSignatories(
     file: FileLike,
     options?: { mimeType?: string },
   ): Promise<SignatoriesResult | null> {
-    try {
-      return MajikSignature.getPendingSignatories(file, options);
-    } catch (err) {
-      this._emit("error", err, { context: "getPendingSignatories" });
-      throw err;
-    }
+    return this.getSignatories(file, options, "pending");
   }
 
-  /**
-   * Returns all known signatories in the file envelope.
-   * @param file - Input file or Blob-like value to sign, verify, inspect, or transform.
-   * @param options - Optional operation-specific settings.
-   * @returns The result of the get all signatories operation (`Promise<SignatoriesResult | null>`).
-   * @throws {Error} When validation fails, required local data is unavailable, or the underlying operation cannot be completed.
-   */
   async getAllSignatories(
     file: FileLike,
     options?: { mimeType?: string },
   ): Promise<SignatoriesResult | null> {
     try {
+      const v2Envelope = await this.getV2Envelope(file, options);
+      if (v2Envelope) {
+        const participants = v2Envelope.allowlist ??
+          v2Envelope.signatures.map((signature) => signature.extractPublicKeys());
+        const signedById = new Map(
+          v2Envelope.signatures.map((signature) => [signature.signerId, signature]),
+        );
+        const all: SignatoryInfo[] = participants.map((signer) => {
+          const legacySigner = this._asLegacyExpectedSigner(signer);
+          const signed = signedById.get(signer.signerId);
+          return {
+            signerId: signer.signerId,
+            edPublicKey: legacySigner.edPublicKey,
+            mlDsaPublicKey: legacySigner.mlDsaPublicKey,
+            hasSigned: !!signed,
+            ...(signed ? { signedAt: signed.timestamp } : {}),
+          };
+        });
+        const signed = all.filter((entry) => entry.hasSigned);
+        const pending = all.filter((entry) => !entry.hasSigned);
+        return { all, signed, pending };
+      }
       return MajikSignature.getAllSignatories(file, options);
     } catch (err) {
       this._emit("error", err, { context: "getAllSignatories" });
@@ -3678,19 +3717,29 @@ export class MajikSignatureClient extends MajikKeyClient<
     }
   }
 
-  /**
-   * Returns the issuer — the signer who established the allowlist and
-   * controls sealing. Returns null for open-signing or unsigned files.
-   * @param file - Input file or Blob-like value to sign, verify, inspect, or transform.
-   * @param options - Optional operation-specific settings.
-   * @returns The result of the get issuer operation (`Promise<SignatoryInfo | null>`).
-   * @throws {Error} When validation fails, required local data is unavailable, or the underlying operation cannot be completed.
-   */
   async getIssuer(
     file: FileLike,
     options?: { mimeType?: string },
   ): Promise<SignatoryInfo | null> {
     try {
+      const v2Envelope = await this.getV2Envelope(file, options);
+      if (v2Envelope) {
+        const issuerId =
+          v2Envelope.policy?.issuerSignerId ?? v2Envelope.signatures[0]?.signerId;
+        if (!issuerId) return null;
+        const signature = v2Envelope.signatures.find((entry) => entry.signerId === issuerId);
+        const signer = v2Envelope.allowlist?.find((entry) => entry.signerId === issuerId) ??
+          signature?.extractPublicKeys();
+        if (!signer) return null;
+        const legacySigner = this._asLegacyExpectedSigner(signer);
+        return {
+          signerId: issuerId,
+          edPublicKey: legacySigner.edPublicKey,
+          mlDsaPublicKey: legacySigner.mlDsaPublicKey,
+          hasSigned: !!signature,
+          ...(signature ? { signedAt: signature.timestamp } : {}),
+        };
+      }
       return MajikSignature.getIssuer(file, options);
     } catch (err) {
       this._emit("error", err, { context: "getIssuer" });
@@ -3698,18 +3747,40 @@ export class MajikSignatureClient extends MajikKeyClient<
     }
   }
 
-  /**
-   * Return a complete summary of the envelope state in one file read.
-   * @param file - Input file or Blob-like value to sign, verify, inspect, or transform.
-   * @param options - Optional operation-specific settings.
-   * @returns The result of the get envelope info operation (`Promise<EnvelopeInfo | null>`).
-   * @throws {Error} When validation fails, required local data is unavailable, or the underlying operation cannot be completed.
-   */
   async getEnvelopeInfo(
     file: FileLike,
     options?: { mimeType?: string },
   ): Promise<EnvelopeInfo | null> {
     try {
+      const v2Envelope = await this.getV2Envelope(file, options);
+      if (v2Envelope) {
+        const allowlist = v2Envelope.allowlist
+          ? v2Envelope.allowlist.map((signer) => this._asLegacyExpectedSigner(signer))
+          : null;
+        const signatories = await this.getAllSignatories(file, options);
+        const issuer = await this.getIssuer(file, options);
+        const seal = v2Envelope.getSealInfo();
+        return {
+          isMultiSig:
+            v2Envelope.policy?.signers.mode === "allowlist",
+          hasMultipleSignatories:
+            (allowlist?.length ?? 0) > 1 || v2Envelope.signatures.length > 1,
+          isSealed: v2Envelope.isSealed,
+          ...(seal
+            ? {
+                sealInfo: {
+                  sealHash: `${seal.hash.toJSON().alg}:${seal.hash.toJSON().hash}`,
+                  sealTimestamp: seal.timestamp!,
+                  sealedBy: seal.sealedBy!,
+                },
+              }
+            : {}),
+          issuer,
+          signatories,
+          allowlist,
+          signatureCount: v2Envelope.signatures.length,
+        };
+      }
       return MajikSignature.getEnvelopeInfo(file, options);
     } catch (err) {
       this._emit("error", err, { context: "getEnvelopeInfo" });
