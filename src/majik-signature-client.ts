@@ -5060,6 +5060,10 @@ export class MajikSignatureClient extends MajikKeyClient<
       accountId?: string;
       validUntil?: string;
       continueOnError?: boolean;
+      /** V2 digest algorithm for the co-signing revision. */
+      hashAlgorithm?: HashAlgorithmId;
+      /** V2 signature algorithms for the co-signing revision. */
+      algorithms?: readonly KeyId[];
     },
     source: HistorySource = HistorySources.SYSTEM,
   ): Promise<
@@ -5144,6 +5148,8 @@ export class MajikSignatureClient extends MajikKeyClient<
             existingEnvelope: entry.envelope,
             mimeType: entry.mimeType,
             validUntil: options?.validUntil,
+            hashAlgorithm: options?.hashAlgorithm,
+            algorithms: options?.algorithms,
           });
           map = map.withEntry({
             ...entry,
