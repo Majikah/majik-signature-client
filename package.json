@@ -1,7 +1,7 @@
 {
   "name": "@majikah/majik-signature-client",
   "type": "module",
-  "description": "High-level TypeScript client for Majik Signature content signing and verification, including account integration, contacts, detached batch streaming, stamps, and backups.",
+  "description": "High-level TypeScript client for Majik Signature V2 and V1 compatibility workflows, including account integration, contacts, history, stamps, and backups.",
   "version": "2.0.0",
   "license": "Apache-2.0",
   "author": "Zelijah",
@@ -65,5 +65,8 @@
     "@types/node": "^26.6.11",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=22.12.0"
   }
 }
