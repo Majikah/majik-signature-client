@@ -251,6 +251,8 @@ export interface VerifyResult extends VerificationResult {
   contentHashEntry?: MajikHashJSON;
   /** Algorithms used by the V2 record. */
   algorithms?: readonly KeyId[];
+  /** Whether verification used caller-resolved keys or keys embedded in the record. */
+  keySource?: "caller" | "embedded";
   /** Optional human-readable signer label resolved from the contact directory. */
   signerLabel?: string;
 }
@@ -1922,6 +1924,7 @@ export class MajikSignatureClient extends MajikKeyClient<
           contentHashAlgorithm: digest.alg,
           contentHashEntry: digest,
           algorithms: result.algorithms ?? sig.algorithms,
+          keySource: publicKeys ? "caller" : "embedded",
           timestamp: result.timestamp,
           contentType: result.contentType ?? sig.contentType,
           expired: result.expired,
@@ -1938,6 +1941,7 @@ export class MajikSignatureClient extends MajikKeyClient<
         const result = MajikSignature.verify(content, sig, keys, now);
         verifyResult = {
           ...result,
+          keySource: publicKeys ? "caller" : "embedded",
           signerLabel: result.signerId?.trim()
             ? this.resolveSignerLabel(result.signerId)
             : undefined,
@@ -3369,6 +3373,7 @@ export class MajikSignatureClient extends MajikKeyClient<
           contentHashAlgorithm: entry.contentHash?.alg,
           contentHashEntry: entry.contentHash,
           algorithms: entry.algorithms,
+          keySource: entry.keySource,
           timestamp: entry.timestamp ?? new Date().toISOString(),
           contentType: entry.contentType,
           expired: entry.expired,
