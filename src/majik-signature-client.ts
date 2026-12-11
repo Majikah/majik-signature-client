@@ -5527,9 +5527,9 @@ export class MajikSignatureClient extends MajikKeyClient<
    */
   async verifyFileDetachedOrder(
     file: FileLike,
-    envelope: EnvelopeInput,
+    envelope: EnvelopeInput | EnvelopeInputV2,
     expectedOrder: readonly SignerRef[],
-    options?: { mimeType?: string; strict?: boolean },
+    options?: { protocolVersion?: 1 | 2; mimeType?: string; strict?: boolean },
     source: HistorySource = HistorySources.SYSTEM,
   ): Promise<SignatureOrderResult> {
     try {
@@ -5544,9 +5544,14 @@ export class MajikSignatureClient extends MajikKeyClient<
             Array.isArray((envelope as { signatures?: unknown }).signatures) &&
             (envelope as { signatures: Array<{ payloadVersion?: unknown }> })
               .signatures.some((signature) => signature.payloadVersion === 2);
-      if (isV2Input) {
+      if (isV2Input || options?.protocolVersion === 2) {
         throw new Error(
-          "V2 detached signature-order verification is not yet available in the core SDK. Use V1 protocol records for verifyFileDetachedOrder().",
+          "V2 detached signature-order verification is not available in core SDK 2.1.0. Use protocolVersion: 1 for legacy V1 envelopes.",
+        );
+      }
+      if (options?.protocolVersion !== 1) {
+        throw new Error(
+          "Detached signing-order verification is a V1 compatibility operation. Set protocolVersion: 1 explicitly.",
         );
       }
       const expected = this.buildExpectedSigners(expectedOrder);
@@ -5586,11 +5591,31 @@ export class MajikSignatureClient extends MajikKeyClient<
     expectedOrder:
       | readonly SignerRef[]
       | ((path: string) => readonly SignerRef[]),
-    options?: { mimeType?: string; strict?: boolean },
+    options?: { protocolVersion?: MjksMapProtocolVersion; mimeType?: string; strict?: boolean },
     source: HistorySource = HistorySources.SYSTEM,
   ): Promise<{ results: MjksMapOrderFileResult[]; allOrdered: boolean }> {
     try {
-      const map = await MajikSignatureMap.from(mapInput);
+      const inspected = mapInput instanceof MajikSignatureMap
+        ? MajikSignatureMapV2.fromLegacyJSON(mapInput.toJSON())
+        : await MajikSignatureMapV2.from(
+            mapInput as MajikSignatureMapV2 | MjksMapV2JSON | MjksMapJSON | Blob | Uint8Array,
+          );
+      const containsV2Signatures = inspected.entries.some((entry) =>
+        entry.envelope.signatures.some((signature) => signature.payloadVersion === 2),
+      );
+      if (containsV2Signatures || options?.protocolVersion === 2) {
+        throw new Error(
+          "V2 MJKSMAP signing-order verification is not available in core SDK 2.1.0. Use verifyMjksMapOrder() with a V1 map and protocolVersion: 1.",
+        );
+      }
+      if (options?.protocolVersion !== 1) {
+        throw new Error(
+          "Signing-order verification is a V1 compatibility operation. Set protocolVersion: 1 explicitly.",
+        );
+      }
+      const map = mapInput instanceof MajikSignatureMap
+        ? mapInput
+        : await MajikSignatureMap.from(mapInput as Blob | Uint8Array | MjksMapJSON);
       const results: MjksMapOrderFileResult[] = [];
 
       for (const f of files) {
