@@ -1,9 +1,8 @@
 import { MAJIK_API_RESPONSE } from "../types";
-import { base64ToArrayBuffer } from "../utils/utilities";
 import {
+  ContactKeyId,
   MajikContact,
   MajikContactData,
-  SerializedMajikContact,
 } from "@majikah/majik-contact";
 import { MajikContactDirectoryError } from "./errors";
 import { MajikContactDirectoryData } from "./types";
@@ -29,10 +28,9 @@ export class MajikContactDirectory {
 
   addContact(contact: MajikContact): this {
     if (
-      !contact?.id ||
-      !contact?.publicKey ||
-      !contact?.fingerprint ||
-      !contact?.mlKey
+      !contact?.id?.trim() ||
+      !contact?.fingerprint?.trim() ||
+      contact.getPublicKeys().length === 0
     ) {
       throw new MajikContactDirectoryError("Invalid contact");
     }
@@ -115,7 +113,7 @@ export class MajikContactDirectory {
     }
 
     for (const contact of this.contacts.values()) {
-      const contactKey = await contact.getAddress();
+      const contactKey = contact.getPublicKeyBase64(ContactKeyId.X25519);
       if (contactKey === address) {
         return contact;
       }
@@ -212,7 +210,7 @@ export class MajikContactDirectory {
    * ================================ */
 
   async toJSON(): Promise<MajikContactDirectoryData> {
-    const contactsData: SerializedMajikContact[] = [];
+    const contactsData: MajikContactDirectoryData["contacts"] = [];
     for (const contact of this.contacts.values()) {
       contactsData.push(await contact.toJSON());
     }
@@ -227,18 +225,7 @@ export class MajikContactDirectory {
     this.clear();
 
     for (const item of data.contacts) {
-      const raw = base64ToArrayBuffer(item.publicKeyBase64);
-      const publicKey = { raw: new Uint8Array(raw) };
-
-      const contact = MajikContact.create(
-        item.id,
-        publicKey,
-        item.mlKey,
-        item.fingerprint,
-        item.meta,
-        item.edPublicKeyBase64,
-        item.mlDsaPublicKeyBase64,
-      );
+      const contact = MajikContact.fromJSON(item);
       this.contacts.set(contact.id, contact);
       this.fingerprintMap.set(contact.fingerprint, contact.id);
     }
