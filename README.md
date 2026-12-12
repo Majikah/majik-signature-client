@@ -252,10 +252,30 @@ Do not treat signed files as safe to open, render, extract, or execute. Apply ap
 
 See [API_REFERENCE.md](API_REFERENCE.md) for the public API surface, [MIGRATION_V2.md](MIGRATION_V2.md) for migration status, [SECURITY.md](SECURITY.md) for vulnerability reporting, and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
+## Contributing
+
+If you want to contribute or help extend support to more platforms or file formats, reach out via email. All contributions are welcome!
+
+---
+
 ## License
 
 [Apache-2.0](LICENSE) — free for personal and commercial use.
 
 ---
 
+## Author
+
 Developed by **Josef Elijah Fabian (Zelijah)** | [Majikah Solutions OPC](https://majikah.solutions/about)
+
+**Developer**: [Josef Elijah Fabian](https://github.com/jedlsf)
+**GitHub**: [https://github.com/Majikah](https://github.com/Majikah)
+**Project Repository**: [https://github.com/Majikah/majik-signature-client](https://github.com/Majikah/majik-signature-client)
+
+---
+
+## Contact
+
+- **Business Email**: [business@majikah.solutions](mailto:business@majikah.solutions)
+- **Official Website**: [https://www.thezelijah.world](https://www.thezelijah.world)
+- **Majikah Ecosystem**: [https://majikah.solutions](https://majikah.solutions)
