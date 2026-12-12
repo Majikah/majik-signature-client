@@ -3,7 +3,8 @@
  * ------------------------------- */
 
 import {
-  SerializedMajikContact,
+  SerializedMajikContactV1,
+  SerializedMajikContactV2,
   SerializedMajikContactGroup,
 } from "@majikah/majik-contact";
 
@@ -13,7 +14,7 @@ export interface MajikContactManagerJSON {
 }
 
 export interface MajikContactDirectoryData {
-  contacts: SerializedMajikContact[];
+  contacts: Array<SerializedMajikContactV1 | SerializedMajikContactV2>;
 }
 
 export interface MajikContactGroupManagerData {

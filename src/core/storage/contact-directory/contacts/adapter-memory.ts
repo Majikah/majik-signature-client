@@ -1,19 +1,18 @@
-import { SerializedMajikContact } from "@majikah/majik-contact";
-import { MajikContactStorageAdapter } from "./_types";
+import { MajikContactStorageAdapter, SerializedContactRecord } from "./_types";
 
 
 export class InMemoryContactAdapter implements MajikContactStorageAdapter {
-  private _store: Map<string, SerializedMajikContact> = new Map();
+  private _store: Map<string, SerializedContactRecord> = new Map();
 
-  async save(contact: SerializedMajikContact): Promise<void> {
+  async save(contact: SerializedContactRecord): Promise<void> {
     this._store.set(contact.id, contact);
   }
 
-  async getById(id: string): Promise<SerializedMajikContact | null> {
+  async getById(id: string): Promise<SerializedContactRecord | null> {
     return this._store.get(id) ?? null;
   }
 
-  async list(): Promise<SerializedMajikContact[]> {
+  async list(): Promise<SerializedContactRecord[]> {
     return Array.from(this._store.values());
   }
 
@@ -33,7 +32,7 @@ export class InMemoryContactAdapter implements MajikContactStorageAdapter {
     return this._store.has(id);
   }
 
-  async bulkSave(contacts: SerializedMajikContact[]): Promise<void> {
+  async bulkSave(contacts: SerializedContactRecord[]): Promise<void> {
     for (const inv of contacts) this._store.set(inv.id, inv);
   }
 
