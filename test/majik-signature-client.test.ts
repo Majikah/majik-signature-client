@@ -1983,6 +1983,105 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       expect(result.valid).toBe(true);
       expect(result.allValid).toBe(true);
     });
+
+    it("verifies embedded V2 signing order with caller-trusted algorithm-indexed keys", async () => {
+      const first = await client.signFile(blobFromText("V2 order first revision"), {
+        protocolVersion: 2, contentType: "text/plain", timestamp: "2026-08-01T10:00:00.000Z",
+      });
+      const second = await client.signFile(blobFromText("V2 order final revision"), {
+        protocolVersion: 2, accountId: keyB.id, contentType: "text/plain",
+        timestamp: "2026-08-01T10:05:00.000Z", existingEnvelope: first.envelope,
+      });
+      const result = await client.verifyFileOrder(second.blob, [keyA, keyB], {
+        mimeType: "text/plain", strict: true,
+      });
+      expect(result.valid).toBe(true);
+      expect("integrityValid" in result && result.integrityValid).toBe(true);
+      expect("fileContentValid" in result && result.fileContentValid).toBe(true);
+      expect("latestKeySource" in result && result.latestKeySource).toBe("caller");
+      const reversed = await client.verifyFileOrder(second.blob, [keyB, keyA], {
+        mimeType: "text/plain", strict: true,
+      });
+      expect(reversed.valid).toBe(false);
+      expect(reversed.orderRespected).toBe(false);
+      expect(reversed.violations).toHaveLength(1);
+    });
+
+    it("verifies detached V2 signing order and keeps V1 protocol selection explicit", async () => {
+      const first = await client.signFileDetached(blobFromText("V2 detached first revision"), {
+        protocolVersion: 2, contentType: "text/plain", timestamp: "2026-08-01T11:00:00.000Z",
+      });
+      const second = await client.signFileDetached(blobFromText("V2 detached final revision"), {
+        protocolVersion: 2, accountId: keyB.id, contentType: "text/plain",
+        timestamp: "2026-08-01T11:05:00.000Z", existingEnvelope: first.envelope,
+      });
+      const result = await client.verifyFileDetachedOrder(second.blob, second.envelope, [keyA, keyB], { strict: true });
+      expect(result.valid).toBe(true);
+      expect("integrityValid" in result && result.integrityValid).toBe(true);
+      await expect(client.verifyFileDetachedOrder(
+        second.blob, second.envelope, [keyA, keyB], { protocolVersion: 1 },
+      )).rejects.toThrow(/V2 detached envelope/i);
+    });
+  });
+
+  describe("V2 archive-assisted revision verification", () => {
+    let client: MajikSignatureClient;
+    beforeEach(async () => {
+      client = await MajikSignatureClient.create({});
+      await installOwnAccount(client, keyA, ALICE_LABEL);
+      await installOwnAccount(client, keyB, BOB_LABEL);
+      await client.setActiveAccount(keyA.id, true);
+    });
+    it("verifies every supplied embedded V2 historical revision using trusted keys", async () => {
+      const first = await client.signFile(blobFromText("archive revision one"), {
+        protocolVersion: 2, contentType: "text/plain", timestamp: "2026-08-01T12:00:00.000Z",
+      });
+      const second = await client.signFile(blobFromText("archive revision two"), {
+        protocolVersion: 2, accountId: keyB.id, contentType: "text/plain",
+        timestamp: "2026-08-01T12:05:00.000Z", existingEnvelope: first.envelope,
+      });
+      const result = await client.verifyFileRevisions(second.blob, [first.blob], {
+        mimeType: "text/plain", expectedSigners: [keyA, keyB],
+      });
+      expect("version" in result && result.version).toBe(2);
+      expect(result.allValid).toBe(true);
+      expect(result.isCompleteSet).toBe(true);
+      expect(result.results.map((entry) => entry.status)).toEqual(["verified", "verified"]);
+      expect(result.results.every((entry) => "keySource" in entry && entry.keySource === "caller")).toBe(true);
+    });
+    it("rejects tampered archived bytes even when the final revision is intact", async () => {
+      const first = await client.signFile(blobFromText("original archive bytes"), {
+        protocolVersion: 2, contentType: "text/plain", timestamp: "2026-08-01T13:00:00.000Z",
+      });
+      const second = await client.signFile(blobFromText("current revision bytes"), {
+        protocolVersion: 2, accountId: keyB.id, contentType: "text/plain",
+        timestamp: "2026-08-01T13:05:00.000Z", existingEnvelope: first.envelope,
+      });
+      const result = await client.verifyFileRevisions(second.blob, [blobFromText("tampered archive bytes")], {
+        expectedSigners: [keyA, keyB], mimeType: "text/plain",
+      });
+      expect(result.allValid).toBe(false);
+      expect(result.isCompleteSet).toBe(false);
+      expect(result.results[0].status).toBe("unmatched");
+      expect(result.results[1].status).toBe("verified");
+    });
+    it("verifies every supplied detached V2 historical revision", async () => {
+      const first = await client.signFileDetached(blobFromText("detached archive revision one"), {
+        protocolVersion: 2, contentType: "text/plain", timestamp: "2026-08-01T14:00:00.000Z",
+      });
+      const second = await client.signFileDetached(blobFromText("detached archive revision two"), {
+        protocolVersion: 2, accountId: keyB.id, contentType: "text/plain",
+        timestamp: "2026-08-01T14:05:00.000Z", existingEnvelope: first.envelope,
+      });
+      const result = await client.verifyFileRevisionsDetached(
+        second.blob, [first.blob], second.envelope,
+        { expectedSigners: [keyA, keyB], mimeType: "text/plain" },
+      );
+      expect("version" in result && result.version).toBe(2);
+      expect(result.allValid).toBe(true);
+      expect(result.isCompleteSet).toBe(true);
+      expect(result.results.map((entry) => entry.status)).toEqual(["verified", "verified"]);
+    });
   });
 
   describe("Encrypted reusable stamps", () => {
@@ -2466,6 +2565,17 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       );
       expect(hashes).toContain("hash:sha-256");
       expect(hashes).toContain("hash:sha3-256");
+    });
+
+    it("verifies signing order across V2 MJKSMAP entries", async () => {
+      const signed = await client.signBatchDetached(files);
+      if (signed.mode !== "map") throw new Error("Expected a V2 MJKSMAP");
+      const result = await client.verifyMjksMapOrder(signed.mapBlob, files, [keyA], {
+        protocolVersion: 2, strict: true,
+      });
+      expect(result.results).toHaveLength(2);
+      expect(result.results.every((entry) => entry.order?.valid === true)).toBe(true);
+      expect(result.allOrdered).toBe(true);
     });
 
     it("round-trips map order verification", async () => {

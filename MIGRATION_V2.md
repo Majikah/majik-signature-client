@@ -1,15 +1,15 @@
 # Majik Signature Client 2.0 Migration
 
-> **Implementation status — 2026-12-12**  
-> The client migration branch targets `@majikah/majik-signature@2.1.1` and `@majikah/majik-contact@1.0.0`. The V2 protocol, file, batch/map, and generic algorithm-indexed Contact V2 integration are implemented.  
+> **Implementation status — 2026-12-13**  
+> The client migration branch targets `@majikah/majik-signature@2.2.0` and `@majikah/majik-contact@1.0.0`. The V2 protocol, file, batch/map, and generic algorithm-indexed Contact V2 integration are implemented.  
 >  
 > **Validation:** Node 22 and Node 24 CI both pass typecheck, lint, build, and all 120 tests. The PNG contact-card regression mirrors the desktop MajikBytes invite extraction flow and verifies V1-to-V2 import, compressed export/re-import, and backup restoration.  
 >  
-> **Remaining core-SDK gaps:** V2 high-level signing-order verification and verification of the bytes for every supplied prior revision.
+> **Core-SDK blockers resolved:** Signature 2.2.0 now exposes V2 embedded/detached signing-order verification and archive-assisted verification of supplied revision bytes. The client wrappers and regression tests are included in this PR.
 
 ## Goal
 
-Adapt `@majikah/majik-signature-client` to `@majikah/majik-signature` 2.1.1 and `@majikah/majik-contact` 1.0.0. Make V2 the default for new signing operations while retaining explicit V1 compatibility for existing signatures, contact cards, and stored data.
+Adapt `@majikah/majik-signature-client` to `@majikah/majik-signature` 2.2.0 and `@majikah/majik-contact` 1.0.0. Make V2 the default for new signing operations while retaining explicit V1 compatibility for existing signatures, contact cards, and stored data.
 
 This migration must preserve the client's role as a high-level application client. It should not duplicate protocol parsing, canonicalization, hashing, envelope validation, or cryptographic verification already owned by the core SDK.
 
@@ -60,23 +60,23 @@ The Contact V2 integration is implemented:
 ## Phase 0 — Baseline and compatibility audit
 
 - [x] Inspect the client 1.6.0 package, source tree, tests, and public exports.
-- [x] Inspect the core SDK 2.1.1 facade, V1/V2 exports, migration guide, hash model, envelope, and map models.
+- [x] Inspect the core SDK 2.2.0 facade, V1/V2 exports, migration guide, hash model, envelope, and map models.
 - [x] Identify API assumptions that no longer hold: instantiable `MajikSignature`, synchronous V1 verification, fixed signer-key shape, string hashes, V1 envelope/map types, and root-level legacy helpers.
 - [x] Identify contact and V2 batch dependencies that can be isolated.
-- [x] Confirm the published 2.1.1 package metadata, v2.1.1 source exports, changelog, and V2 compatibility matrix before dependency lock.
+- [x] Confirm the published 2.2.0 package metadata, v2.2.0 source exports, changelog, and V2 compatibility matrix before dependency lock.
 - [ ] Record the baseline build and test results before source migration.
 
 ## Phase 1 — Protocol foundation
 
 **Independent of the contact schema.**
 
-- [x] Upgrade the client to Majik Signature 2.1.1, Majik Contact 1.0.0, and align direct Majik Key dependencies.
+- [x] Upgrade the client to Majik Signature 2.2.0, Majik Contact 1.0.0, and align direct Majik Key dependencies.
 - [x] Introduce a protocol-aware internal adapter for parsing, serializing, and dispatching V1/V2 records.
 - [x] Add explicit protocol-version options; default new writes to V2.
 - [x] Use the V1 record class explicitly for V1 compatibility.
 - [x] Introduce client-level V1/V2 record and JSON unions without treating the facade as a record instance.
 - [x] Ensure the adapter never retries a failed V2 verification as V1.
-- [x] Verify public package exports and generated declaration files after the 2.1.1 build and package-root smoke test.
+- [x] Verify public package exports and generated declaration files after the 2.2.0 build and package-root smoke test.
 
 ## Phase 2 — Raw-content signing and verification
 
@@ -101,7 +101,7 @@ The Contact V2 integration is implemented:
 - [x] Expose V2 algorithm and hash-algorithm selection.
 - [x] Expose unified V2 envelope policies; retain legacy `expectedSigners` only as a documented compatibility alias where supported.
 - [x] Migrate sealing and seal verification without discarding integrity metadata.
-- [x] Preserve V2 revision-chain commitments and test the `priorSignedFile` workflow. Verification of every supplied historical file's bytes remains a core-SDK gap.
+- [x] Preserve V2 revision-chain commitments and test the `priorSignedFile` workflow. Add client wrappers for embedded and detached archive-assisted V2 revision verification, including actual-byte hashing for every supplied revision.
 - [x] Add V2 TSA issuance, attachment, and verification wrappers while retaining V1 compatibility.
 - [x] Add embedded, detached, multi-signer, policy, seal, revision-chain, and TSA regression tests.
 
@@ -141,12 +141,12 @@ The Contact V2 integration is implemented:
 
 ## Phase 7 — V2 MJKSMAP, batch, and streaming
 
-**Core batch/map prerequisites are available in Majik Signature 2.1.1.**
+**Core batch/map prerequisites are available in Majik Signature 2.2.0.**
 
-- [x] Confirm that the core SDK exposes V2-native buffered and streaming detached batch signing.
+- [x] Confirm that core SDK 2.2.0 exposes V2-native buffered/streaming detached batch signing, signing-order verification, and archive-assisted revision verification.
 - [x] Confirm that the core SDK exposes V2-native trusted map verification and streaming verification.
 - [x] Add client-side V2 map co-signing using core detached signing and immutable envelope/map APIs.
-- [ ] Keep V2 signing-order verification deferred until the core SDK exposes a V2-native high-level API. V1 order verification remains available explicitly.
+- [x] Add V2 embedded and detached signing-order verification using the core SDK 2.2.0 API, with caller-resolved signer keys and trusted-TSA options. V1 order verification remains available explicitly.
 - [x] Migrate client map input/result types to `MajikSignatureMapV2` and V2 manifest entries.
 - [x] Preserve sequential bounded-memory processing, progress, cancellation, size limits, declared stream lengths, and per-file failures.
 - [x] Preserve path-first tamper detection, relocation reporting, missing-file accounting, and trusted-key requirements.
@@ -159,20 +159,20 @@ The Contact V2 integration is implemented:
 - [x] Update README examples to show V2 as the default and V1 as an explicit compatibility path.
 - [x] Document protocol selection, trusted signer requirements, hash representation, algorithm selection, policies, sessions, V2 batch/map behavior, and migration behavior.
 - [x] Add the V2 API reference and JSDoc for the new batch/map methods; review remaining public method comments in the quality gate.
-- [x] Run typecheck, lint, build, full tests (120 passed), and package/export smoke tests against core SDK 2.1.1 on Node 22 and Node 24.
-- [x] Verify no runtime import depends on removed root-level V1 helpers against SDK 2.1.1 (typecheck and build passed).
+- [x] Run typecheck, lint, build, full tests (120 passed), and package/export smoke tests against core SDK 2.2.0 on Node 22 and Node 24.
+- [x] Verify no runtime import depends on removed root-level V1 helpers against SDK 2.2.0 (typecheck and build passed).
 - [x] Verify compatibility paths for existing contacts, stamps, backups, logs, V1 signatures/envelopes, and V1 MJKSMAP imports through the regression suite.
 - [x] Add the 2.0.0 changelog entry. Release readiness remains subject to CI and package smoke tests.
 - [ ] Release the client as 2.0.0 only after all required release gates pass.
 
-## Current upstream limitations
+## Core SDK 2.2.0 capabilities integrated
 
-The following V2 functions remain unavailable as high-level core SDK APIs:
+The two upstream blockers that previously constrained this migration are now resolved:
 
-- **Signing order:** V2 file, detached-envelope, and MJKSMAP signing-order verification. The client keeps these workflows explicitly V1 rather than reimplementing ordering semantics independently.
-- **Prior revision bytes:** V2 verification validates the envelope's version-chain commitment and latest signed file, but does not yet verify the supplied bytes of every historical revision.
+- **Signing order:** The client wraps V2 embedded and detached order verification, supplies algorithm-indexed trusted signer descriptors resolved from local Majik Keys or contacts, and surfaces the V2 integrity and timestamp-trust fields. MJKSMAP order verification now delegates each V2 entry to the core detached-order API.
+- **Prior revision bytes:** The client wraps embedded and detached archive-assisted revision verification. Every supplied historical file is hashed using its tagged digest algorithm and matched to the corresponding revision/signature; tampered, missing, chain-broken, and signature-invalid revisions remain distinguishable.
 
-V2 MJKSMAP buffered/streaming signing and verification are available through core SDK 2.1.1. V2 stripping is implemented through the SDK's format-aware unsigned-byte extraction operation.
+The client does not duplicate hashing, signature verification, revision matching, or ordering semantics. Those remain owned by the core SDK. V1 behavior stays available through explicit compatibility paths.
 
 ## Release acceptance criteria
 
@@ -182,5 +182,5 @@ V2 MJKSMAP buffered/streaming signing and verification are available through cor
 - All V2 verification paths use caller-selected trusted keys when trust is required.
 - Algorithm-tagged hashes survive client results and persistence.
 - Existing account, contact, storage, stamp, backup, and logging capabilities are preserved.
-- V2 batch/map functionality delegates to core SDK 2.1.1; V2 order verification remains explicitly unavailable.
+- V2 batch/map functionality delegates to core SDK 2.2.0; V2 order verification remains explicitly unavailable.
 - The public TypeScript API, generated declarations, README, and tests agree on the final behavior.

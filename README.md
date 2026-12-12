@@ -6,7 +6,7 @@ Version 2.0 uses **Majik Signature V2 by default** for new content and file sign
 
 ## Installation
 
-Requires Node.js **22.12.0 or newer**, matching the runtime requirement of Majik Signature 2.1.1.
+Requires Node.js **22.12.0 or newer**, matching the runtime requirement of Majik Signature 2.2.0.
 
 ```bash
 npm install @majikah/majik-signature-client
@@ -157,7 +157,7 @@ const result = await client.verify(
 
 The default `expectedSignerFromKey()` now returns the V2 algorithm-indexed key descriptor. Use `expectedSignerV1FromKey()` only when working with legacy V1 APIs.
 
-V1 envelope/map and revision-order helpers remain available for existing data. The current `@majikah/majik-signature@2.1.1` release provides the V2-native MJKSMAP batch workflows:
+V1 envelope/map and revision-order helpers remain available for existing data. The current `@majikah/majik-signature@2.2.0` release provides the V2-native MJKSMAP batch workflows and V2 signing-order verification:
 
 - `signBatchDetached()` and `signBatchDetachedStream()` create schema-v2 manifests or separate MJKSIG sidecars by default.
 - `verifyMjksMap()` and `verifyMjksMapStream()` perform V2 verification, including tagged multi-hash matching, path-first tamper detection, relocation, and full envelope policy/version/seal integrity.
@@ -165,7 +165,7 @@ V1 envelope/map and revision-order helpers remain available for existing data. T
 - `readMjksMap()` imports legacy schema-v1 JSON maps and normalizes them to the V2 model by default.
 - Set `protocolVersion: 1` to retain legacy V1 batch output and verification.
 
-V2 streaming verification requires caller-trusted signer keys unless `allowEmbeddedSigners: true` is explicitly selected. V2 signing-order verification is not yet available in the core SDK; `verifyMjksMapOrder()` therefore remains a V1 compatibility operation and requires `protocolVersion: 1`.
+V2 streaming verification requires caller-trusted signer keys unless `allowEmbeddedSigners: true` is explicitly selected. The core SDK 2.2.0 also provides V2 embedded and detached signing-order verification, while this client wraps those APIs for files and MJKSMAP entries. Use `protocolVersion: 1` explicitly for legacy V1 order checks.
 
 The client-level `batchSignFiles()` helper fans out independent file-signing calls and defaults to V2. It is not a replacement for the core SDK's MJKSMAP batch protocol.
 

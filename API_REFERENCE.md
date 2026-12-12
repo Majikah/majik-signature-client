@@ -4,7 +4,7 @@ This reference covers the V2-first public surface of `@majikah/majik-signature-c
 
 ## Runtime requirement
 
-Node.js **22.12.0 or newer** is required by the underlying Majik Signature 2.1.1 SDK.
+Node.js **22.12.0 or newer** is required by the underlying Majik Signature 2.2.0 SDK.
 
 ## Public types
 
@@ -142,7 +142,7 @@ For V2 history, `SignatureOperation.digest` stores the raw digest and the option
 
 ## MJKSMAP batch and streaming
 
-The client defaults its batch/map workflows to the V2-native API in core SDK 2.1.1:
+The client defaults its batch/map workflows to the V2-native API in core SDK 2.2.0:
 
 | Method | Behavior |
 | --- | --- |
@@ -158,12 +158,16 @@ Pass `protocolVersion: 1` for legacy batch signing and verification. V1 MJKSMAP 
 
 V2 batch verification accepts `key`, `contactId`, `address`, or algorithm-indexed `expectedSigners`. Full-envelope trusted verification requires a trusted key set for every signer. Selecting `expectedSignerId` verifies that signer against caller keys and may leave other co-signers checked against embedded keys; inspect nested `keySource` values. V2 streaming requires trusted signers unless `allowEmbeddedSigners: true` is explicitly selected.
 
-## Legacy-only operations and upstream gaps
+## V1 compatibility operations
 
-The following high-level workflows remain V1 compatibility operations because core SDK 2.1.1 does not expose their V2 equivalents:
+The client now delegates V2 signing-order and archive-assisted revision verification to core SDK 2.2.0:
 
-- `verifyFileOrder()`, `verifyFileDetachedOrder()`, and `verifyMjksMapOrder()` signing-order verification.
-- `verifyFileRevisions()` and `verifyFileRevisionsDetached()` when verifying the bytes of every supplied historical revision. V2 `verifyFileChain()` checks version-chain commitments and latest-file integrity.
+- `verifyFileOrder()` and `verifyFileDetachedOrder()` detect V2 inputs and call the core V2 order verifier with caller-resolved signer keys.
+- `verifyMjksMapOrder()` verifies each V2 MJKSMAP entry through the core detached-order API; pass `protocolVersion: 2` when the manifest is expected to contain V2 entries.
+- `verifyFileRevisions()` and `verifyFileRevisionsDetached()` verify the actual bytes of every supplied V2 revision, in addition to policy, version-chain, and seal integrity.
+- V1 order, map-order, and revision verification remain available through explicit `protocolVersion: 1` compatibility paths. V2 inputs are never retried through a V1 verifier after a V2 parse or verification failure.
+
+The V2 order results expose integrity and timestamp-trust details such as `integrityValid`, `fileContentValid`, `envelopeSignaturesValid`, `latestKeySource`, `usesUnattestedTimestamp`, and `untrustedTsaSigners`. Review these fields before presenting an order result as trusted evidence.
 
 V2 embedded signature removal is supported by `stripSignature()`, which delegates to the core SDK's format-aware `MajikSignatureEmbedV2.getUnsignedFileBytes()` operation.
 
