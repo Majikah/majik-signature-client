@@ -1,5 +1,11 @@
 # Majik Signature Client
 
+[![Developed by Zelijah](https://img.shields.io/badge/Developed%20by-Zelijah-red?logo=github&logoColor=white&style=for-the-badge)](https://thezelijah.world) ![GitHub Sponsors](https://img.shields.io/github/sponsors/jedlsf?style=for-the-badge&label=Sponsors&link=https%3A%2F%2Fgithub.com%2Fsponsors%2Fjedlsf)
+
+![npm](https://img.shields.io/npm/v/@majikah/majik-signature-client) ![npm downloads](https://img.shields.io/npm/dm/@majikah/majik-signature-client) [![Socket Badge](https://badge.socket.dev/npm/package/@majikah/majik-signature-client)](https://badge.socket.dev/npm/package/@majikah/majik-signature-client) [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0) ![TypeScript](https://img.shields.io/badge/TypeScript-Ready-blue)
+
+[![IANA MJKSIG](https://img.shields.io/badge/IANA-vnd.majikah.mjksig-green?style=for-the-badge)](https://www.iana.org/assignments/media-types/application/vnd.majikah.mjksig) [![IANA MJKSMAP](https://img.shields.io/badge/IANA-vnd.majikah.mjksmap-green?style=for-the-badge)](https://www.iana.org/assignments/media-types/application/vnd.majikah.mjksmap)
+
 **Majik Signature Client** is the high-level TypeScript client for the Majikah signing stack. It extends `MajikKeyClient` with signature workflows, contact and group management, history, backups, and encrypted reusable stamp assets.
 
 Version 2.0 uses **Majik Signature V2 by default** for new content and file signatures. V1 records remain readable and verifiable, and V1 creation is available through an explicit protocol option.
