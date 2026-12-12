@@ -46,8 +46,8 @@
 
 ### Compatibility and current core-SDK boundaries
 
-- Keep V1 envelope and MJKSMAP batch/stream/order operations available as legacy compatibility APIs. V2 batch and map workflows use core SDK 2.2.0; V2 signing-order helpers remain V1-only.
-- Keep the supplied-prior-revision payload verifier V1-only. V2 file verification validates the version-chain commitment and latest signed bytes, but the core SDK does not yet expose verification of every supplied prior-revision file's bytes.
+- Keep V1 envelope and MJKSMAP batch/stream/order operations available through explicit compatibility paths. V2 batch, map, and embedded/detached signing-order wrappers use core SDK 2.2.0.
+- Add V2 embedded and detached archive-assisted prior-revision verification through core SDK 2.2.0; preserve the V1 revision verifier for legacy chains.
 - Delegate V2 `stripSignature()` to the core SDK's format-aware unsigned-byte extraction API.
 - Preserve V1 contacts and signatures through Contact V1-to-V2 normalization and the legacy Ed25519 + ML-DSA-87 V1 verification path. Generic V2 contact verification selects only registered signature algorithms and excludes ML-KEM, key-agreement, and wallet keys.
 

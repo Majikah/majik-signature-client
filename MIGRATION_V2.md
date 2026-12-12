@@ -159,7 +159,7 @@ The Contact V2 integration is implemented:
 - [x] Update README examples to show V2 as the default and V1 as an explicit compatibility path.
 - [x] Document protocol selection, trusted signer requirements, hash representation, algorithm selection, policies, sessions, V2 batch/map behavior, and migration behavior.
 - [x] Add the V2 API reference and JSDoc for the new batch/map methods; review remaining public method comments in the quality gate.
-- [x] Run typecheck, lint, build, full tests (120 passed), and package/export smoke tests against core SDK 2.2.0 on Node 22 and Node 24.
+- [x] Run typecheck, lint, build, full tests (126 passed), and package/export smoke tests against core SDK 2.2.0 on Node 22 and Node 24.
 - [x] Verify no runtime import depends on removed root-level V1 helpers against SDK 2.2.0 (typecheck and build passed).
 - [x] Verify compatibility paths for existing contacts, stamps, backups, logs, V1 signatures/envelopes, and V1 MJKSMAP imports through the regression suite.
 - [x] Add the 2.0.0 changelog entry. Release readiness remains subject to CI and package smoke tests.
@@ -182,5 +182,5 @@ The client does not duplicate hashing, signature verification, revision matching
 - All V2 verification paths use caller-selected trusted keys when trust is required.
 - Algorithm-tagged hashes survive client results and persistence.
 - Existing account, contact, storage, stamp, backup, and logging capabilities are preserved.
-- V2 batch/map functionality delegates to core SDK 2.2.0; V2 order verification remains explicitly unavailable.
+- V2 batch/map, embedded/detached order, and archive-assisted revision verification delegate to core SDK 2.2.0; V1 equivalents remain available through explicit compatibility paths.
 - The public TypeScript API, generated declarations, README, and tests agree on the final behavior.

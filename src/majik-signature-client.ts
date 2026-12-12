@@ -3291,30 +3291,19 @@ export class MajikSignatureClient extends MajikKeyClient<
   }
 
   /**
-   * Verify a full revision chain by matching a set of supplied prior-version
-   * files against the loaded file's fileVersions history. Unlike verifyFile()
-   * (which only checks the CURRENT bytes against the latest signer),
-   * this re-hashes every supplied revision and confirms each one lines up
-   * with its recorded chain entry AND its recorded signature.
+   * Verify every supplied historical file against an embedded V1 or V2
+   * revision chain. The V2 path delegates digest calculation, revision
+   * matching, and signature verification to the core SDK.
    *
    * @example
-   *     const result = await majik.verifyFileRevisions(currentFile, [v1File, v2File]);
-   *     if (!result.allValid) console.warn(result.results.filter(r => r.status !== "verified"));
-   * @param finalFile - Value used by the verify file revisions operation.
-   * @param revisions - Value used by the verify file revisions operation.
-   * @param options - Optional operation-specific settings.
-   * @returns The result of the verify file revisions operation (`Promise<Awaited<ReturnType<typeof MajikSignature.verifyFileRevisions>>>`).
-   * @throws {Error} When validation fails, required local data is unavailable, or the underlying operation cannot be completed.
-   */
-  /**
-   * Verify historical revision payloads for legacy V1 revision chains only.
-   * V2 version-chain commitments are checked by verifyFileChain(); complete
-   * V2 prior-revision byte verification awaits the corresponding core API.
-   */
-  /**
-   * Verify every supplied historical revision against an embedded V1 or V2
-   * envelope. V2 hashing, revision matching, and signature verification stay
-   * in the core SDK; this client resolves caller-trusted signer identities.
+   *     const result = await majik.verifyFileRevisions(finalFile, [revisionOne], {
+   *       expectedSigners: [aliceKey, bobKey],
+   *     });
+   *     if (!result.allValid) console.warn(result.results);
+   * @param finalFile Latest file with its embedded signature envelope.
+   * @param revisions Retained historical file bytes, excluding the final file.
+   * @param options Protocol selection, trusted signer references, and verification options.
+   * @returns Per-revision verification status and V2 integrity metadata when applicable.
    */
   async verifyFileRevisions(
     finalFile: FileLike,
