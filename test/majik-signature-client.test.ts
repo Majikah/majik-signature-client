@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 import { KeyId, MajikKey } from "@majikah/majik-key";
+import { MajikFile } from "@majikah/majik-file";
 import { MajikContact, type SerializedMajikContactV1 } from "@majikah/majik-contact";
 import { unzlibSync } from "fflate";
 import { sha3_512 } from "@noble/hashes/sha3.js";
@@ -30,6 +31,10 @@ import {
   base64ToUint8Array,
 } from "../src/core/utils/utilities";
 import { MajikContactManager } from "../src/core/contacts/majik-contact-manager";
+import {
+  MajikSignatureStamp,
+  type MajikSignatureStampJSON,
+} from "../src/core/stamp/majik-signature-stamp";
 
 // MajikKeyClient uses window.setTimeout/window.clearTimeout for account-order
 // persistence. Vitest runs in Node by default, where the timer APIs live on
@@ -2142,6 +2147,61 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       expect(await client.removeStamp(created.id)).toBe(true);
       expect(await client.removeStamp(created.id)).toBe(false);
       expect(await client.getStamp(created.id)).toBeNull();
+    });
+
+    it("writes new reusable stamps as MJKB V4 containers", async () => {
+      const source = new TextEncoder().encode("V4 stamp payload");
+      const created = await client.createStamp(
+        source,
+        "image",
+        "V4 Signature",
+        { mimeType: "image/png" },
+      );
+
+      const file = created.toMajikFile();
+      const inspection = await MajikFile.inspect(file.toBinaryBytes());
+
+      expect(inspection.version).toBe(4);
+      expect(created.toJSON().fileJson.schema_version).toBeTypeOf("number");
+      expect(await client.decryptStampContent(created.id)).toEqual(source);
+    });
+
+    it("restores a legacy V3 stamp whose file JSON has no schema_version", async () => {
+      const source = new TextEncoder().encode("legacy V3 stamp payload");
+      const legacyFile = await MajikFile.createV3({
+        data: source,
+        userId: keyA.fingerprint,
+        identity: keyA,
+        originalName: "legacy-stamp.png",
+        mimeType: "image/png",
+      });
+      const legacyFileJson = { ...legacyFile.toJSON() };
+      delete (legacyFileJson as { schema_version?: number }).schema_version;
+
+      const now = new Date().toISOString();
+      const legacyStampJSON: MajikSignatureStampJSON = {
+        id: legacyFile.id,
+        kind: "image",
+        name: "Legacy Signature",
+        mimeType: "image/png",
+        sizeBytes: source.byteLength,
+        fingerprint: keyA.fingerprint,
+        data: arrayToBase64(legacyFile.toBinaryBytes()),
+        timestamp: now,
+        lastUpdate: now,
+        fileJson: legacyFileJson as MajikSignatureStampJSON["fileJson"],
+      };
+
+      const restored = MajikSignatureStamp.fromJSON(legacyStampJSON);
+      const inspection = await MajikFile.inspect(restored.toMajikFile().toBinaryBytes());
+
+      expect(inspection.version).toBe(3);
+      expect(await restored.decryptContent(keyA)).toEqual(source);
+
+      await restored.toMajikFile().decryptHydrate(keyA);
+      expect(restored.decryptedBytes).toEqual(source);
+      restored.toMajikFile().secureLock();
+      expect(restored.decryptedBytes).toBeUndefined();
     });
 
     it("hydrates account-scoped stamps after they are persisted", async () => {

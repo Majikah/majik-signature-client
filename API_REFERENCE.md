@@ -1,6 +1,6 @@
 # API Reference
 
-This reference covers the V2-first public surface of `@majikah/majik-signature-client@2.0.0`. The package root is `@majikah/majik-signature-client`.
+This reference covers the V2-first public surface of `@majikah/majik-signature-client@2.1.0`. The package root is `@majikah/majik-signature-client`.
 
 ## Runtime requirement
 
@@ -129,6 +129,32 @@ Use the V2 envelope-specific accessors for crypto-agile key sets. Legacy-shaped 
 - `getV2Signatories(file, options?)`: return V2 allowlisted participants with signed/pending status.
 - `getV2EnvelopeInfo(file, options?)`: return V2 signer algorithms and tagged hashes, policy, file versions, and integrity checks.
 - `getAllowlist()`, `getSignatories()`, `getAllSignatories()`, `getIssuer()`, and `getEnvelopeInfo()` remain legacy-shaped compatibility helpers.
+
+## Encrypted reusable stamps
+
+The client stores reusable image, audio, video, and text stamp assets as encrypted MJKB containers through `MajikSignatureStampManager`.
+
+New stamps are created through `MajikFile.create()` and therefore use MJKB V4 with `@majikah/majik-file@2.0.0`:
+
+~~~ts
+const stamp = await client.createStamp(
+  imageBytes,
+  "image",
+  "Primary Signature",
+  { mimeType: "image/png" },
+);
+
+const plaintext = await client.decryptStampContent(stamp.id);
+~~~
+
+- `createStamp()` and `replaceStampContent()` write new MJKB V4 containers.
+- `decryptStampContent()` decrypts an existing stamp using the selected account's local ML-KEM key.
+- `hydrateStampsForActiveAccount()` restores account-scoped stamps and caches plaintext for the current unlocked session.
+- `lockStamps()` zeroizes and clears cached decrypted stamp bytes.
+- Stamp persistence stores the encrypted binary separately from the `MajikFileJSON` metadata. Private identity material is not serialized.
+- Existing MJKB V1–V3 stamp binaries remain readable. Legacy stamp records without `schema_version` are accepted at the Majik File restoration boundary; the client does not automatically re-encrypt all persisted stamps during hydration.
+
+Keep stamp storage adapters private to the application. Treat decrypted stamp bytes as sensitive and call `lockStamps()` when the session should release cached plaintext.
 
 ## Hash-aware history
 

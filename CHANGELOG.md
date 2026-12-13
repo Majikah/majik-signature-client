@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.1.0 - Unreleased
+
+### Majik File 2.0.0 integration
+
+- Upgrade the encrypted reusable stamp integration to `@majikah/majik-file@^2.0.0`; new stamps use MJKB V4 by default.
+- Preserve restoration and decryption of existing MJKB V1–V3 stamp binaries without forcing bulk migration.
+- Add explicit compatibility typing for legacy stamp metadata records that predate `schema_version`.
+- Widen stamp decryption inputs to the current Majik File decrypt identity contract, including unlocked `MajikKey` instances.
+- Add regressions for V4 stamp creation, V3 stamp restoration without `schema_version`, plaintext hydration, and secure locking.
+
 ## 2.0.0 - 2026-12-12
 
 ### Core SDK 2.2.0 integration
