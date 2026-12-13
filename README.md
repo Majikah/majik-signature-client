@@ -12,6 +12,14 @@ Version 2.0 uses **Majik Signature V2 by default** for new content and file sign
 
 The 2.1 release upgrades encrypted reusable signature stamps to `@majikah/majik-file@2.0.0`. New stamps use **MJKB V4** by default. Existing V1–V3 stamp binaries remain restorable and decryptable, including legacy stamp metadata records that predate `schema_version`; hydration does not force a bulk re-encryption of stored stamps.
 
+[![Click here for the full API reference](https://img.shields.io/badge/Click_here_for_the_full_API_reference-EA7F05?style=for-the-badge)](./API_REFERENCE.md)
+
+[![Majik Signature](https://github.com/user-attachments/assets/8b5df018-b42a-465c-919a-c72e3663a11f)](https://majikah.solutions/products/majik-signature)
+
+
+
+---
+
 ## Installation
 
 Requires Node.js **22.12.0 or newer**, matching the runtime requirement of Majik Signature 2.2.0.
@@ -259,6 +267,8 @@ Verification against an embedded key set is not equivalent to identity authentic
 Do not treat signed files as safe to open, render, extract, or execute. Apply application-level file-type, size, and authorization policy before processing. Keep private keys and recovery phrases secret, and avoid logging source contents or key material.
 
 See [API_REFERENCE.md](API_REFERENCE.md) for the public API surface, [MIGRATION_V2.md](MIGRATION_V2.md) for migration status, [SECURITY.md](SECURITY.md) for vulnerability reporting, and [CHANGELOG.md](CHANGELOG.md) for release notes.
+
+[![Majik Signature](https://github.com/user-attachments/assets/b52e1732-d5a5-41ce-bcc7-a74555899b90)](https://majikah.solutions/products/majik-signature/download)
 
 ## Contributing
 
