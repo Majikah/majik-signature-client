@@ -9,6 +9,17 @@ import { arrayToBase64, base64ToUint8Array } from "../utils/utilities";
 
 export type StampAssetKind = "image" | "audio" | "video" | "text";
 
+/**
+ * Older persisted MajikFile records predate the required schema_version field.
+ * Majik File 2.x deliberately accepts those records at its fromJSON() boundary.
+ */
+export type LegacyMajikFileJSON = Omit<MajikFileJSON, "schema_version"> & {
+  schema_version?: undefined;
+};
+
+/** Current or pre-schema-version MajikFile metadata stored with a stamp. */
+export type CompatibleMajikFileJSON = MajikFileJSON | LegacyMajikFileJSON;
+
 export interface MajikSignatureStampJSON {
   id: string; // == the underlying MajikFile's json.id, never regenerated separately
   kind: StampAssetKind;
@@ -21,7 +32,7 @@ export interface MajikSignatureStampJSON {
   lastUpdate: string;
   /** Full MajikFile metadata — required to reconstruct a working MajikFile
    *  instance via MajikFile.fromJSON() for decryptHydrate()/secureLock(). */
-  fileJson: MajikFileJSON;
+  fileJson: CompatibleMajikFileJSON;
 }
 
 export interface CreateStampOptions {
@@ -45,7 +56,7 @@ export class MajikSignatureStamp {
   private readonly _fingerprint: string;
   private readonly _timestamp: string;
 
-  private readonly _fileJson: MajikFileJSON;
+  private readonly _fileJson: CompatibleMajikFileJSON;
   private _file: MajikFile | null = null; // reconstructed lazily, cached per instance
 
   private _lastUpdate: string;
@@ -161,7 +172,12 @@ export class MajikSignatureStamp {
   /** Reconstruct (or return the cached) MajikFile backing this stamp. */
   toMajikFile(): MajikFile {
     if (!this._file) {
-      this._file = MajikFile.fromJSON(this._fileJson, this._encryptedBinary);
+      // The SDK runtime explicitly accepts legacy records without schema_version.
+      // Keep the compatibility cast localized to this restoration boundary.
+      this._file = MajikFile.fromJSON(
+        this._fileJson as MajikFileJSON,
+        this._encryptedBinary,
+      );
     }
     return this._file;
   }

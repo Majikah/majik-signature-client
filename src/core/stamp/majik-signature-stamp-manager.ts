@@ -1,6 +1,7 @@
 import {
   MajikFile,
   type BatchLockResult,
+  type MajikFileDecryptIdentity,
   type MajikFileIdentity,
 } from "@majikah/majik-file";
 import {
@@ -281,7 +282,7 @@ export class MajikSignatureStampManager {
 
   async decryptContent(
     id: string,
-    identity: Pick<MajikFileIdentity, "fingerprint" | "mlKemSecretKey">,
+    identity: MajikFileDecryptIdentity,
   ): Promise<Uint8Array> {
     const stamp = await this.getStampOrThrow(id);
     return stamp.decryptContent(identity);

@@ -10,6 +10,8 @@
 
 Version 2.0 uses **Majik Signature V2 by default** for new content and file signatures. V1 records remain readable and verifiable, and V1 creation is available through an explicit protocol option.
 
+The 2.1 release upgrades encrypted reusable signature stamps to `@majikah/majik-file@2.0.0`. New stamps use **MJKB V4** by default. Existing V1–V3 stamp binaries remain restorable and decryptable, including legacy stamp metadata records that predate `schema_version`; hydration does not force a bulk re-encryption of stored stamps.
+
 ## Installation
 
 Requires Node.js **22.12.0 or newer**, matching the runtime requirement of Majik Signature 2.2.0.
