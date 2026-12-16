@@ -112,13 +112,13 @@ Pass a preset through the client's V2 `algorithms` option. Hybrid Standard remai
 | `verifyFile(file, options?, source?)` | Verify an embedded file and return normalized plus complete V2 integrity results. |
 | `verifyFileDetached(file, envelope, options?, source?)` | Verify file bytes against a detached V1 or V2 envelope. |
 
-Detached Office/ODF verification delegates byte handling to the core SDK. New detached signatures preserve exact original ODT bytes when no Majik-owned metadata entry exists; verification also retains compatibility with earlier canonicalized-ZIP detached signatures. Embedded Office signing keeps its existing canonical representation.
-
 | `extractSignature(file, options?)` | Extract versioned signatures from an embedded file. |
 | `isFileSigned(file, options?)` | Detect whether an embedded signature exists. |
 | `getV2Envelope(file, options?)` | Return a V2-payload envelope, or `null` for V1-only/unsigned files. |
 | `getV2EnvelopeInfo(file, options?)` | Read V2 policy, algorithms, signer records, version history, and integrity status. |
 | `verifyFileChain(file, options?)` | Verify V2 version-chain commitments and latest-file integrity, or use the legacy V1 chain verifier. |
+
+Detached Office/ODF verification delegates byte handling to the core SDK. New detached signatures preserve exact original ODT bytes when no Majik-owned metadata entry exists; verification also retains compatibility with earlier canonicalized-ZIP detached signatures. Embedded Office signing keeps its existing canonical representation.
 
 ### File verification result
 
