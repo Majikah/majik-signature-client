@@ -2,8 +2,8 @@
  * Protocol-aware signature record helpers for the client.
  *
  * Cryptographic parsing and verification remain in @majikah/majik-signature.
- * This module only dispatches by the declared schema version and normalizes
- * the client-facing representation without discarding V2 hash algorithms.
+ * The core SDK owns schema validation and version dispatch; this module adds
+ * client-facing input types and normalized metadata without losing V2 hashes.
  */
 import {
   MajikSignature as MajikSignatureCore,
@@ -18,12 +18,11 @@ import type {
   HashAlgorithmId,
 } from "@majikah/majik-signature";
 
-export type ClientSignatureRecord = SignatureInput;
+export type ClientSignatureRecord =
+  | MajikSignatureRecordV1
+  | MajikSignatureRecordV2;
 
-export type ClientSignatureInput =
-  | ClientSignatureRecord
-  | ClientSignatureJSON
-  | string;
+export type ClientSignatureInput = SignatureInput | string;
 
 export type ClientSignatureJSON =
   | MajikSignatureJSON
