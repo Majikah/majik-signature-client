@@ -1347,6 +1347,13 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       expect(invalid.valid).toBe(false);
     });
 
+    it("rejects malformed and unsupported signature records without cross-version fallback", () => {
+      expect(() => client.deserializeSignature("not valid base64!")).toThrow();
+      expect(() =>
+        client.deserializeSignature(JSON.stringify({ version: 99 })),
+      ).toThrow(/version|unsupported/i);
+    });
+
     it("round-trips V1 and V2 signature records through core CBOR dispatch", async () => {
       const v2 = await client.signContent(DUMMY_CONTENT);
       const restoredV2 = client.deserializeSignatureCBOR(v2.toCBOR());
