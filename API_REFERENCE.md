@@ -111,7 +111,6 @@ Pass a preset through the client's V2 `algorithms` option. Hybrid Standard remai
 | `resignFile(file, options?)` | Re-sign a V2 file as a new version while preserving its envelope policy and version history. |
 | `verifyFile(file, options?, source?)` | Verify an embedded file and return normalized plus complete V2 integrity results. |
 | `verifyFileDetached(file, envelope, options?, source?)` | Verify file bytes against a detached V1 or V2 envelope. |
-
 | `extractSignature(file, options?)` | Extract versioned signatures from an embedded file. |
 | `isFileSigned(file, options?)` | Detect whether an embedded signature exists. |
 | `getV2Envelope(file, options?)` | Return a V2-payload envelope, or `null` for V1-only/unsigned files. |
