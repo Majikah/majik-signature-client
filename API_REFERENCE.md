@@ -13,8 +13,6 @@ The package root exports these client-level types:
 - `ClientSignatureRecord`: union of `MajikSignatureRecordV1` and `MajikSignatureRecordV2`.
 - `ClientSignatureJSON`: union of the corresponding V1 and V2 JSON record shapes.
 - `ClientSignatureInput`: accepted V1/V2 record, JSON, or Base64/raw-JSON string input.
-
-
 - `ClientSignOptions`: client signing options with `protocolVersion?: 1 | 2`; defaults to V2.
 - `SignResult`: signature record, protocol version, signer ID, timestamp, content type, and digest metadata.
 - `VerifyResult`: verification status, signer ID, content type, timestamp, digest metadata, used algorithms, and `keySource`.
