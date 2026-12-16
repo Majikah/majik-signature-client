@@ -2,6 +2,16 @@
 
 ## 2.1.0 - Unreleased
 
+### Core SDK 2.3.0 integration
+
+- Upgrade `@majikah/majik-signature` to `^2.3.0` and align the lockfile with the version-aware root API.
+- Delegate V1/V2 JSON and Base64 record parsing to the core SDK instead of maintaining a second schema-version dispatcher.
+- Add client-level CBOR signature deserialization and a protocol-version inspection helper.
+- Add CBOR round-trip tests for V1 and V2 records, including verification after decoding.
+- Add detached ODT integration regressions for exact original-byte preservation and historical canonicalized-ZIP compatibility.
+- Document the core SDK's commitment/digest verification methods and immutable signature-profile presets.
+
+
 ### Majik File 2.0.0 integration
 
 - Upgrade the encrypted reusable stamp integration to `@majikah/majik-file@^2.0.0`; new stamps use MJKB V4 by default.
