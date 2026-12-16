@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { KeyId, MajikKey } from "@majikah/majik-key";
 import { MajikFile } from "@majikah/majik-file";
 import { MajikContact, type SerializedMajikContactV1 } from "@majikah/majik-contact";
-import { unzlibSync } from "fflate";
+import { strToU8, unzlibSync, zipSync } from "fflate";
 import { sha3_512 } from "@noble/hashes/sha3.js";
 import {
   MajikSignature,
@@ -14,6 +14,7 @@ import {
   MajikSignatureEnvelopeV2,
   MajikSignatureRecordV1,
   MajikSignatureRecordV2,
+  OfficeHandler,
 } from "@majikah/majik-signature";
 
 import {
@@ -1346,6 +1347,31 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       expect(invalid.valid).toBe(false);
     });
 
+    it("rejects malformed and unsupported signature records without cross-version fallback", () => {
+      expect(() => client.deserializeSignature("not valid base64!")).toThrow();
+      expect(() =>
+        client.deserializeSignature(JSON.stringify({ version: 99 })),
+      ).toThrow(/version|unsupported/i);
+    });
+
+    it("round-trips V1 and V2 signature records through core CBOR dispatch", async () => {
+      const v2 = await client.signContent(DUMMY_CONTENT);
+      const restoredV2 = client.deserializeSignatureCBOR(v2.toCBOR());
+
+      expect(restoredV2).toBeInstanceOf(MajikSignatureRecordV2);
+      expect(client.getSignatureProtocolVersion(restoredV2)).toBe(2);
+      expect((await client.verify(DUMMY_CONTENT, restoredV2)).valid).toBe(true);
+
+      const v1 = await client.signContent(DUMMY_CONTENT, {
+        protocolVersion: 1,
+      });
+      const restoredV1 = client.deserializeSignatureCBOR(v1.toCBOR());
+
+      expect(restoredV1).toBeInstanceOf(MajikSignatureRecordV1);
+      expect(client.getSignatureProtocolVersion(restoredV1)).toBe(1);
+      expect((await client.verify(DUMMY_CONTENT, restoredV1)).valid).toBe(true);
+    });
+
     it("keeps V1 raw signing and verification available by explicit version", async () => {
       const signature = await client.signContent(DUMMY_CONTENT, {
         protocolVersion: 1,
@@ -1557,6 +1583,65 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       );
 
       expect(result.valid).toBe(true);
+    });
+
+    it("preserves exact ODT bytes for new detached signatures and verifies through the client", async () => {
+      const mimeType = "application/vnd.oasis.opendocument.text";
+      const originalBytes = zipSync(
+        {
+          mimetype: strToU8(mimeType),
+          "content.xml": strToU8("<office:document-content/>"),
+          "META-INF/manifest.xml": strToU8("<manifest:manifest/>"),
+        },
+        { level: 0 },
+      );
+      const file = new Blob([originalBytes], { type: mimeType });
+
+      const signed = await client.signFileDetached(file, {
+        contentType: mimeType,
+      });
+
+      expect(new Uint8Array(await signed.blob.arrayBuffer())).toEqual(originalBytes);
+
+      const verification = await client.verifyFileDetached(
+        signed.blob,
+        signed.envelope,
+        { key: keyA },
+      );
+
+      expect(verification.valid).toBe(true);
+      expect(verification.fileVerification?.fileContentValid).toBe(true);
+    });
+
+    it("retains compatibility with legacy canonicalized-ZIP detached ODT signatures", async () => {
+      const mimeType = "application/vnd.oasis.opendocument.text";
+      const originalBytes = zipSync(
+        {
+          mimetype: strToU8(mimeType),
+          "content.xml": strToU8("<office:document-content/>"),
+          "META-INF/manifest.xml": strToU8("<manifest:manifest/>"),
+        },
+        { level: 0 },
+      );
+      const file = new Blob([originalBytes], { type: mimeType });
+      const legacyCanonicalBytes = await new OfficeHandler().strip(originalBytes);
+      const legacySignature = await MajikSignatureRecordV2.sign(
+        legacyCanonicalBytes,
+        keyA,
+        { contentType: mimeType },
+      );
+      const legacyEnvelope = MajikSignatureEnvelopeV2.empty().withSignature(
+        legacySignature,
+      );
+
+      const verification = await client.verifyFileDetached(
+        file,
+        legacyEnvelope,
+        { key: keyA },
+      );
+
+      expect(verification.valid).toBe(true);
+      expect(verification.fileVerification?.fileContentValid).toBe(true);
     });
 
     it("supports detached multi-signature composition with an existing envelope", async () => {

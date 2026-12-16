@@ -2,16 +2,18 @@
  * Protocol-aware signature record helpers for the client.
  *
  * Cryptographic parsing and verification remain in @majikah/majik-signature.
- * This module only dispatches by the declared schema version and normalizes
- * the client-facing representation without discarding V2 hash algorithms.
+ * The core SDK owns schema validation and version dispatch; this module adds
+ * client-facing input types and normalized metadata without losing V2 hashes.
  */
 import {
+  MajikSignature as MajikSignatureCore,
   MajikSignatureRecordV1,
   MajikSignatureRecordV2,
 } from "@majikah/majik-signature";
 import type {
   MajikSignatureJSON,
   MajikSignatureV2JSON,
+  SignatureInput,
   MajikHashJSON,
   HashAlgorithmId,
 } from "@majikah/majik-signature";
@@ -19,6 +21,8 @@ import type {
 export type ClientSignatureRecord =
   | MajikSignatureRecordV1
   | MajikSignatureRecordV2;
+
+export type ClientSignatureInput = SignatureInput | string;
 
 export type ClientSignatureJSON =
   | MajikSignatureJSON
@@ -38,44 +42,39 @@ export function isV2SignatureRecord(
  * surfaced and are never retried against another protocol version.
  */
 export function parseSignatureRecord(
-  input: ClientSignatureRecord | ClientSignatureJSON | string,
+  input: ClientSignatureInput,
 ): ClientSignatureRecord {
   if (MajikSignatureRecordV1.isRecordInstance(input)) return input;
   if (MajikSignatureRecordV2.isRecordInstance(input)) return input;
 
-  let value: unknown = input;
   if (typeof input === "string") {
     const trimmed = input.trim();
     if (!trimmed) throw new TypeError("Signature input must not be empty");
+
+    // Retain the client's existing raw-JSON string convenience while
+    // delegating all schema validation and protocol dispatch to the core SDK.
     if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-      value = JSON.parse(trimmed) as unknown;
-    } else {
-      const binary = atob(trimmed);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) {
-        bytes[i] = binary.charCodeAt(i);
-      }
-      value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
+      return MajikSignatureCore.fromJSON(JSON.parse(trimmed) as unknown);
     }
+
+    return MajikSignatureCore.deserialize(trimmed);
   }
 
-  if (
-    !value ||
-    typeof value !== "object" ||
-    Array.isArray(value) ||
-    !("version" in value)
-  ) {
-    throw new TypeError("Signature must declare a supported version");
-  }
+  return MajikSignatureCore.fromJSON(input);
+}
 
-  const version = (value as { version?: unknown }).version;
-  if (version === 1) {
-    return MajikSignatureRecordV1.fromJSON(value as MajikSignatureJSON);
-  }
-  if (version === 2) {
-    return MajikSignatureRecordV2.fromJSON(value);
-  }
-  throw new TypeError(`Unsupported signature version: ${String(version)}`);
+/** Parse a CBOR-encoded V1 or V2 record through the core version dispatcher. */
+export function parseSignatureRecordCBOR(
+  input: Uint8Array | ArrayBuffer,
+): ClientSignatureRecord {
+  return MajikSignatureCore.fromCBOR(input);
+}
+
+/** Return the declared version of an already parsed V1 or V2 record. */
+export function getSignatureProtocolVersion(
+  input: ClientSignatureRecord | ClientSignatureJSON,
+): 1 | 2 {
+  return MajikSignatureCore.getProtocolVersion(input);
 }
 
 /** Keep the legacy string digest field while adding an algorithm-tagged V2 hash. */
