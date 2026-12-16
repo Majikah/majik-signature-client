@@ -48,22 +48,6 @@ The parser uses the record's declared version. A failed V2 verification is not r
 
 ## Trusted signer construction
 
-### Immutable signature profiles
-
-Import the immutable algorithm presets from the core SDK:
-
-```typescript
-import {
-  SIGNATURE_PROFILE_HYBRID_STANDARD_ALGORITHMS,
-  SIGNATURE_PROFILE_HYBRID_LIGHT_ALGORITHMS,
-  SIGNATURE_PROFILE_PQ_HYBRID_COMPACT_ALGORITHMS,
-  SIGNATURE_PROFILE_MAXIMUM_PQ_ALGORITHMS,
-} from "@majikah/majik-signature";
-```
-
-Pass a preset through the client's V2 `algorithms` option. Hybrid Standard remains the default; selecting a preset does not change the protocol version.
-
-
 `MajikSignatureClient.expectedSignerFromKey(key, algorithms?)` returns the V2 algorithm-indexed signer descriptor for a local `MajikKey`.
 
 `MajikSignatureClient.expectedSignerV1FromKey(key)` returns the legacy fixed-field V1 signer object.
@@ -87,7 +71,6 @@ Pass a preset through the client's V2 `algorithms` option. Hybrid Standard remai
 | `deserializeSignature(serialized)` | Parse a V1 or V2 record using its declared version. |
 | `deserializeSignatureCBOR(bytes)` | Decode a CBOR V1/V2 record using the core version dispatcher. |
 | `getSignatureProtocolVersion(signature)` | Return the declared protocol version of a parsed record or supported JSON/Base64 input. |
-
 | `getSignatureMetadata(serialized)` | Read record version, signer, timestamp, content type, and tagged digest metadata. |
 
 Verification is asynchronous in the V2 path. Callers must await all verification methods.
@@ -104,6 +87,20 @@ The client delegates cryptographic parsing and protocol dispatch to `@majikah/ma
 
 V2 commitment/digest checks require independently trusted, algorithm-indexed signer keys. Digest-only verification also assumes the supplied digest was established independently; it does not recompute the digest from source content.
 
+## Immutable signature profiles
+
+Import the immutable algorithm presets from the core SDK:
+
+```typescript
+import {
+  SIGNATURE_PROFILE_HYBRID_STANDARD_ALGORITHMS,
+  SIGNATURE_PROFILE_HYBRID_LIGHT_ALGORITHMS,
+  SIGNATURE_PROFILE_PQ_HYBRID_COMPACT_ALGORITHMS,
+  SIGNATURE_PROFILE_MAXIMUM_PQ_ALGORITHMS,
+} from "@majikah/majik-signature";
+```
+
+Pass a preset through the client's V2 `algorithms` option. Hybrid Standard remains the default; selecting a preset does not change the protocol version.
 
 ## Embedded and detached files
 
