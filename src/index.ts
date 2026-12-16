@@ -7,6 +7,11 @@
  * narrower module path.
  */
 export * from "./majik-signature-client";
+export type {
+  ClientSignatureRecord,
+  ClientSignatureJSON,
+  ClientSignatureInput,
+} from "./core/signature/protocol";
 export type * from "./core/types";
 export * from "./core/contacts/majik-contact-manager";
 export * from "./core/contacts/majik-contact-directory";
