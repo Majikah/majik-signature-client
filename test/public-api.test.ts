@@ -9,4 +9,10 @@ describe("package root exports", () => {
     expect(MajikSignatureClient.inspectStamp).toBeTypeOf("function");
     expect(MajikSignatureClient.isStamped).toBeTypeOf("function");
   });
+
+  it("exposes the version-aware signature parsing helpers", () => {
+    expect(MajikSignatureClient.prototype.deserializeSignature).toBeTypeOf("function");
+    expect(MajikSignatureClient.prototype.deserializeSignatureCBOR).toBeTypeOf("function");
+    expect(MajikSignatureClient.prototype.getSignatureProtocolVersion).toBeTypeOf("function");
+  });
 });
