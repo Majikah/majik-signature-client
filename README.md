@@ -141,6 +141,13 @@ const pqCompact = await client.signFile(file, {
 
 Hybrid Standard (Ed25519 + ML-DSA-87) remains the default. The presets are immutable convenience selections, not separate protocol versions.
 
+Detached signing returns the clean file bytes and a separate `.mjksig` sidecar:
+
+```typescript
+const detached = await client.signFileDetached(file);
+await saveFile("document.mjksig", detached.mjksig);
+```
+
 ### V2 envelope and signer information
 
 The V2-specific accessors keep arbitrary key IDs and tagged hashes intact:
