@@ -22,7 +22,7 @@ The 2.1 release upgrades encrypted reusable signature stamps to `@majikah/majik-
 
 ## Installation
 
-Requires Node.js **22.12.0 or newer**, matching the runtime requirement of Majik Signature 2.2.0.
+Requires Node.js **22.12.0 or newer**, matching the runtime requirement of Majik Signature 2.3.0.
 
 ```bash
 npm install @majikah/majik-signature-client
@@ -57,6 +57,20 @@ console.log(contentHashAlgorithm); // e.g. SHA-256
 
 The client exposes the full algorithm-tagged digest as `contentHashEntry` on `SignResult` and `VerifyResult`. The compatibility `contentHash` string remains available for existing integrations.
 
+### Signature record serialization
+
+The client uses the core SDK's version-aware record parser. Base64 JSON and raw JSON records are dispatched by their declared schema version; CBOR records can be decoded with the same V1/V2 dispatch:
+
+```typescript
+const record = client.deserializeSignature(serializedBase64);
+const binaryRecord = client.deserializeSignatureCBOR(signatureCbor);
+
+console.log(client.getSignatureProtocolVersion(record)); // 1 or 2
+```
+
+Malformed and unsupported versions are rejected. A failed V2 parse or verification is never retried through V1.
+
+
 ### Verify content
 
 Verification is asynchronous because V2 verification may involve multiple signature algorithms.
@@ -87,6 +101,21 @@ const signed = await client.signFile(file, {
   hashAlgorithm: "hash:sha-256",
   // algorithms: ["classic:ed25519", "pq:ml-dsa-87"],
 });
+
+The core SDK also exports immutable recommended algorithm presets from `@majikah/majik-signature`. For example:
+
+```typescript
+import {
+  SIGNATURE_PROFILE_PQ_HYBRID_COMPACT_ALGORITHMS,
+} from "@majikah/majik-signature";
+
+const pqCompact = await client.signFile(file, {
+  algorithms: SIGNATURE_PROFILE_PQ_HYBRID_COMPACT_ALGORITHMS,
+});
+```
+
+The default remains Hybrid Standard (Ed25519 + ML-DSA-87). The presets are convenience selections, not separate protocol versions.
+
 
 const verified = await client.verifyFile(signed.blob, {
   key: trustedMajikKey,
@@ -173,7 +202,10 @@ const result = await client.verify(
 
 The default `expectedSignerFromKey()` now returns the V2 algorithm-indexed key descriptor. Use `expectedSignerV1FromKey()` only when working with legacy V1 APIs.
 
-V1 envelope/map and revision-order helpers remain available for existing data. The current `@majikah/majik-signature@2.2.0` release provides the V2-native MJKSMAP batch workflows and V2 signing-order verification:
+For record-level operations that do not require the original content bytes, the core facade exposes version-aware `verifyCommitment()` and `verifyDigest()`. These require independently trusted signer keys (and an independently established digest for digest-only verification); an embedded key alone proves self-consistency, not identity.
+
+
+V1 envelope/map and revision-order helpers remain available for existing data. The current `@majikah/majik-signature@2.3.0` release provides the V2-native MJKSMAP batch workflows and V2 signing-order verification:
 
 - `signBatchDetached()` and `signBatchDetachedStream()` create schema-v2 manifests or separate MJKSIG sidecars by default.
 - `verifyMjksMap()` and `verifyMjksMapStream()` perform V2 verification, including tagged multi-hash matching, path-first tamper detection, relocation, and full envelope policy/version/seal integrity.
@@ -181,7 +213,7 @@ V1 envelope/map and revision-order helpers remain available for existing data. T
 - `readMjksMap()` imports legacy schema-v1 JSON maps and normalizes them to the V2 model by default.
 - Set `protocolVersion: 1` to retain legacy V1 batch output and verification.
 
-V2 streaming verification requires caller-trusted signer keys unless `allowEmbeddedSigners: true` is explicitly selected. The core SDK 2.2.0 also provides V2 embedded and detached signing-order verification, while this client wraps those APIs for files and MJKSMAP entries. Use `protocolVersion: 1` explicitly for legacy V1 order checks.
+V2 streaming verification requires caller-trusted signer keys unless `allowEmbeddedSigners: true` is explicitly selected. The core SDK 2.3.0 also provides V2 embedded and detached signing-order verification, while this client wraps those APIs for files and MJKSMAP entries. Use `protocolVersion: 1` explicitly for legacy V1 order checks.
 
 The client-level `batchSignFiles()` helper fans out independent file-signing calls and defaults to V2. It is not a replacement for the core SDK's MJKSMAP batch protocol.
 
