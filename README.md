@@ -158,7 +158,7 @@ V2 file envelopes support algorithm-tagged content hashes, unified signer/algori
 - `verifyFile()` returns the full V2 result, including per-signer results, key source, policy integrity, version-chain integrity, and seal integrity.
 - `verifyFileChain()` exposes those V2 integrity checks and latest-file signature results.
 - `seal()`, `verifySeal()`, `getSealInfo()`, and `isSealed()` dispatch across V1 and V2.
-- `verifyFileRevisions()` and `verifyFileRevisionsDetached()` remain V1 historical-payload verifiers. The current core SDK does not yet expose a V2 operation that checks each supplied prior-revision file's bytes; for V2 use `verifyFileChain()` to validate the envelope's version-chain commitment and the latest signed file.
+- `verifyFileRevisions()` and `verifyFileRevisionsDetached()` support both protocols. V2 verifies the actual bytes of each supplied historical revision through the core SDK; V1 retains its legacy revision-verification path.
 
 `stripSignature()` supports both protocols. For V2 files the client delegates format-aware unsigned-byte extraction to `MajikSignatureEmbedV2.getUnsignedFileBytes()`.
 
