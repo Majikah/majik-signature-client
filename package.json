@@ -55,7 +55,7 @@
   "dependencies": {
     "@majikah/majik-cjson": "^0.0.3",
     "@majikah/majik-contact": "^1.0.0",
-    "@majikah/majik-file": "^2.0.0",
+    "@majikah/majik-file": "^2.0.1",
     "@majikah/majik-key": "^1.4.0",
     "@majikah/majik-key-client": "^1.1.0",
     "@majikah/majik-signature": "^2.3.0",
