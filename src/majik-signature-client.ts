@@ -104,6 +104,8 @@ import {
   parseSignatureRecord,
   signatureHashMetadata,
   historyDigestMetadata,
+  parseSignatureRecordCBOR,
+  getSignatureProtocolVersion,
 } from "./core/signature/protocol";
 import type {
   ClientSignatureRecord,
@@ -2326,6 +2328,29 @@ export class MajikSignatureClient extends MajikKeyClient<
       throw new Error("deserializeSignature: input must be a non-empty string");
     }
     return parseSignatureRecord(serialized);
+  }
+
+  /**
+   * Deserialize a CBOR-encoded V1 or V2 signature record.
+   *
+   * Protocol selection and structural validation are delegated to the core
+   * SDK's version-aware CBOR decoder.
+   */
+  deserializeSignatureCBOR(
+    input: Uint8Array | ArrayBuffer,
+  ): ClientSignatureRecord {
+    return parseSignatureRecordCBOR(input);
+  }
+
+  /**
+   * Return the explicitly declared protocol version for a parsed signature.
+   * Serialized JSON/Base64 and CBOR values are parsed by their corresponding
+   * deserialization methods before calling this helper.
+   */
+  getSignatureProtocolVersion(
+    signature: ClientSignatureRecord | ClientSignatureJSON | string,
+  ): 1 | 2 {
+    return getSignatureProtocolVersion(parseSignatureRecord(signature));
   }
 
   /**
