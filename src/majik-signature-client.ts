@@ -105,7 +105,7 @@ import {
   signatureHashMetadata,
   historyDigestMetadata,
   parseSignatureRecordCBOR,
-  getSignatureProtocolVersion,
+  getSignatureProtocolVersion as getSignatureProtocolVersionFromRecord,
 } from "./core/signature/protocol";
 import type {
   ClientSignatureRecord,
@@ -2350,7 +2350,7 @@ export class MajikSignatureClient extends MajikKeyClient<
   getSignatureProtocolVersion(
     signature: ClientSignatureRecord | ClientSignatureJSON | string,
   ): 1 | 2 {
-    return getSignatureProtocolVersion(parseSignatureRecord(signature));
+    return getSignatureProtocolVersionFromRecord(parseSignatureRecord(signature));
   }
 
   /**
