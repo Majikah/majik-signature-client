@@ -99,23 +99,7 @@ Embedded and detached file signing also default to V2.
 const signed = await client.signFile(file, {
   contentType: "application/pdf",
   hashAlgorithm: "hash:sha-256",
-  // algorithms: ["classic:ed25519", "pq:ml-dsa-87"],
 });
-
-The core SDK also exports immutable recommended algorithm presets from `@majikah/majik-signature`. For example:
-
-```typescript
-import {
-  SIGNATURE_PROFILE_PQ_HYBRID_COMPACT_ALGORITHMS,
-} from "@majikah/majik-signature";
-
-const pqCompact = await client.signFile(file, {
-  algorithms: SIGNATURE_PROFILE_PQ_HYBRID_COMPACT_ALGORITHMS,
-});
-```
-
-The default remains Hybrid Standard (Ed25519 + ML-DSA-87). The presets are convenience selections, not separate protocol versions.
-
 
 const verified = await client.verifyFile(signed.blob, {
   key: trustedMajikKey,
@@ -141,12 +125,21 @@ const verified = await client.verifyFile(signed.blob, {
 });
 ```
 
-Detached signing returns the clean file bytes and a separate `.mjksig` sidecar:
+### Immutable signature profiles
+
+The core SDK exports immutable algorithm presets from `@majikah/majik-signature`. Pass one through the client's V2 `algorithms` option:
 
 ```typescript
-const detached = await client.signFileDetached(file);
-await saveFile("document.mjksig", detached.mjksig);
+import {
+  SIGNATURE_PROFILE_PQ_HYBRID_COMPACT_ALGORITHMS,
+} from "@majikah/majik-signature";
+
+const pqCompact = await client.signFile(file, {
+  algorithms: SIGNATURE_PROFILE_PQ_HYBRID_COMPACT_ALGORITHMS,
+});
 ```
+
+Hybrid Standard (Ed25519 + ML-DSA-87) remains the default. The presets are immutable convenience selections, not separate protocol versions.
 
 ### V2 envelope and signer information
 
