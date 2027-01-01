@@ -145,7 +145,7 @@ import {
   verifySigningOrderV3,
   createChainAnchorRequestV3,
   verifyChainAnchorV3,
-} from "./core/signature/v3-capabilities";
+} from "./core/signature/v3-capabilities.js";
 import type {
   ClientRevisionChainBuildInputV3,
   ClientRevisionChainVerifyInputV3,
@@ -156,8 +156,8 @@ import type {
   ClientChainAnchorRequestV3,
   ClientChainAnchorVerifyInputV3,
   ClientChainAnchorVerificationV3,
-} from "./core/signature/v3-capabilities";
-import { arrayToBase64, base64ToUint8Array } from "./core/utils/utilities";
+} from "./core/signature/v3-capabilities.js";
+import { arrayToBase64, base64ToUint8Array } from "./core/utils/utilities.js";
 import {
   isV2SignatureRecord,
   isV3SignatureRecord,
@@ -166,19 +166,19 @@ import {
   historyDigestMetadata,
   parseSignatureRecordCBOR,
   getSignatureProtocolVersion as getSignatureProtocolVersionFromRecord,
-} from "./core/signature/protocol";
+} from "./core/signature/protocol.js";
 import type {
   ClientSignatureRecord,
   ClientSignatureJSON,
-} from "./core/signature/protocol";
+} from "./core/signature/protocol.js";
 
-import { AppBackUpData, MAJIK_API_RESPONSE } from "./core/types";
+import { AppBackUpData, MAJIK_API_RESPONSE } from "./core/types.js";
 
 import {
   MajikContactManager,
   MajikContactManagerAdapters,
-} from "./core/contacts/majik-contact-manager";
-import { MajikContactManagerJSON } from "./core/contacts/types";
+} from "./core/contacts/majik-contact-manager.js";
+import { MajikContactManagerJSON } from "./core/contacts/types.js";
 import {
   MajikContact,
   MajikContactGroup,
@@ -187,52 +187,52 @@ import {
   SerializedMajikContactV1,
   SerializedMajikContactV2,
 } from "@majikah/majik-contact";
-import { ClientStateManager } from "./core/client-state-manager";
+import { ClientStateManager } from "./core/client-state-manager.js";
 import {
   ClientStateStorageAdapter,
   InMemoryClientStateAdapter,
   InMemoryStampstoreAdapter,
   MajikSignatureStampStorageAdapter,
   UserAppPreferences,
-} from "./core/storage";
+} from "./core/storage/index.js";
 import { MajikCompressedJSON } from "@majikah/majik-cjson";
-import { prependMagic, readBackupBlob } from "./core/backup/utils";
+import { prependMagic, readBackupBlob } from "./core/backup/utils.js";
 import {
   MAJIK_SIGNATURE_BACKUP_MAGIC,
   MAJIK_SIGNATURE_BACKUP_MAGIC_SIZE,
-} from "./core/backup/constants";
-import { AppDataSnapshot, ContactManagerSnapshot } from "./core/backup/types";
-import { MajikSignatureStampManager } from "./core/stamp/majik-signature-stamp-manager";
+} from "./core/backup/constants.js";
+import { AppDataSnapshot, ContactManagerSnapshot } from "./core/backup/types.js";
+import { MajikSignatureStampManager } from "./core/stamp/majik-signature-stamp-manager.js";
 import { MajikFileIdentity } from "@majikah/majik-file";
 import {
   MajikSignatureStamp,
   MajikSignatureStampJSON,
   StampAssetKind,
-} from "./core/stamp/majik-signature-stamp";
+} from "./core/stamp/majik-signature-stamp.js";
 import {
   MajikKeyClient,
   MajikKeyClientBaseEvents,
   MajikKeyClientConfig,
 } from "@majikah/majik-key-client";
-import { HistoryLogManager } from "./core/log/history-log-manager";
-import { UserActivityLogManager } from "./core/log/user-activity-log-manager";
-import { HistoryLogStorageAdapter } from "./core/storage/logs/history/_types";
-import { UserActivityLogStorageAdapter } from "./core/storage/logs/user-activity/_types";
+import { HistoryLogManager } from "./core/log/history-log-manager.js";
+import { UserActivityLogManager } from "./core/log/user-activity-log-manager.js";
+import { HistoryLogStorageAdapter } from "./core/storage/logs/history/_types.js";
+import { UserActivityLogStorageAdapter } from "./core/storage/logs/user-activity/_types.js";
 import {
   CreateHistoryLogOptions,
   HistoryLog,
-} from "./core/log/core/history-log";
+} from "./core/log/core/history-log.js";
 import {
   CreateUserActivityLogOptions,
   UserActivityLog,
-} from "./core/log/core/user-activity-log";
+} from "./core/log/core/user-activity-log.js";
 import {
   AuditActions,
   HistorySource,
   HistorySources,
   HistoryStatuses,
   HistoryTypes,
-} from "./core/log/core/enums";
+} from "./core/log/core/enums.js";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
