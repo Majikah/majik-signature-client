@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/
 import { dirname, extname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { build as buildWithVite } from "vite";
 
 const repositoryRoot = resolve(fileURLToPath(new URL("../", import.meta.url)));
 const npmExecutable = process.platform === "win32" ? "npm.cmd" : "npm";
@@ -85,6 +86,41 @@ try {
     consumerDirectory,
   );
 
+  // Build a small front-end consumer with Vite from the installed tarball.
+  // This validates the published package through the bundler resolution model
+  // that browser applications are expected to use.
+  const consumerEntry = join(consumerDirectory, "consumer-entry.js");
+  await writeFile(
+    consumerEntry,
+    [
+      'import { MajikSignatureClient, MajikSignatureOrderV3 } from "@majikah/majik-signature-client";',
+      'if (typeof MajikSignatureClient !== "function") throw new Error("Missing MajikSignatureClient root export");',
+      'if (typeof MajikSignatureOrderV3 !== "function") throw new Error("Missing MajikSignatureOrderV3 root export");',
+      'export { MajikSignatureClient, MajikSignatureOrderV3 };',
+    ].join("\n"),
+  );
+  const bundleDirectory = join(temporaryDirectory, "consumer-bundle");
+  await buildWithVite({
+    configFile: false,
+    root: consumerDirectory,
+    logLevel: "error",
+    build: {
+      outDir: bundleDirectory,
+      emptyOutDir: true,
+      lib: {
+        entry: consumerEntry,
+        formats: ["es"],
+        fileName: "consumer",
+      },
+    },
+  });
+  const bundledConsumer = join(bundleDirectory, "consumer.js");
+  const bundledConsumerInfo = await stat(bundledConsumer);
+  assert.ok(
+    bundledConsumerInfo.size > 0,
+    "Vite must produce a non-empty front-end consumer bundle",
+  );
+
   const packageRoot = join(
     consumerDirectory,
     "node_modules",
@@ -94,6 +130,7 @@ try {
   const packageMetadata = JSON.parse(
     await readFile(join(packageRoot, "package.json"), "utf8"),
   );
+  assert.equal(packageMetadata.version, "3.0.1");
   assert.equal(packageMetadata.type, "module");
   assert.equal(packageMetadata.main, "./dist/index.js");
 
@@ -183,9 +220,8 @@ try {
   }
 
   // Verify every relative runtime reference owned by this package resolves
-  // inside the packed dist tree. Full native Node root-import testing is deferred
-  // until @majikah/majik-key-client publishes an ESM-correct entry point; this
-  // check intentionally does not hide that upstream resolver limitation.
+  // inside the packed dist tree. The Vite consumer build above separately checks
+  // the package's bundler-facing entry and transitive dependency resolution.
   const runtimeFiles = await collectJavaScriptFiles(distributionDirectory);
   assert.ok(runtimeFiles.length > 0, "packed dist must contain JavaScript files");
   const importPattern = /(?:from\s*|import\s*\(\s*)["'](\.[^"']+)["']/g;

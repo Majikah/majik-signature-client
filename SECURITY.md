@@ -23,7 +23,7 @@ If private vulnerability reporting is unavailable, contact the repository mainta
 - Keep private keys, mnemonic/recovery phrases, and unlocked account state under application control. Do not expose them in logs, crash reports, analytics, or support bundles.
 - Apply application-specific file-type, total-size, and workflow authorization rules. Streaming reduces source-file buffering; it does not make arbitrary input safe to render, extract, or execute.
 - Use maintained versions of this client and its dependencies. This project does not claim an independent third-party cryptographic audit or certification.
-- The CI packed-package check installs the npm tarball into a clean consumer project and checks that the documented compatibility and V3 public APIs are present; this complements, but does not replace, unit tests and security review.
+- The CI packed-package check installs the npm tarball into a clean consumer project, builds a front-end consumer with Vite, and checks the documented compatibility and V3 public API declarations. This complements, but does not replace, unit tests and security review.
 
 ## Protocol and trust considerations
 
