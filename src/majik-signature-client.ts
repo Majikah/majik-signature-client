@@ -7337,6 +7337,83 @@ export class MajikSignatureClient extends MajikKeyClient<
     return result;
   }
 
+  /**
+   * Sign one detached file in a legacy V1 SignRoom session.
+   *
+   * @remarks
+   * V1 session support is detached-only in the core SDK. The caller remains
+   * responsible for obtaining authoritative context and consuming its
+   * one-time challenge through the session service.
+   */
+  async signSessionFileV1(
+    file: FileLike,
+    options: Parameters<typeof MajikSignature.signSessionFile>[2] & {
+      accountId?: string;
+      saveHistory?: boolean;
+    },
+    source: HistorySource = HistorySources.SYSTEM,
+  ): Promise<Awaited<ReturnType<typeof MajikSignature.signSessionFile>>> {
+    return this._withSigningKey(options.accountId, "signSessionFileV1", async (key) => {
+      const { accountId: _accountId, saveHistory, ...signingOptions } = options;
+      const result = await MajikSignature.signSessionFile(file, key, signingOptions);
+      const digest = result.signature.toJSON().contentHash;
+      const evidenceBytes = new Uint8Array(await result.mjksig.arrayBuffer());
+      this._recordHistory(key.fingerprint, {
+        reference_id: digest,
+        historyType: HistoryTypes.SIGN,
+        status: HistoryStatuses.SUCCESS,
+        source,
+        operation: {
+          digest,
+          detached: true,
+          sealed: false,
+          tsa: result.signature.hasTSA,
+        },
+        signerCount: result.envelope.signatures.length,
+        data: saveHistory === false ? undefined : evidenceBytes,
+        identity: this._identityFromKey(key),
+      }).catch((err) => console.warn(err));
+      this._emit("sign", {
+        signerId: result.signature.signerId,
+        timestamp: result.signature.timestamp,
+        protocolVersion: 1,
+        contentHash: digest,
+      });
+      return result;
+    });
+  }
+
+  /**
+   * Verify a detached V1 SignRoom file using authoritative session contexts
+   * and trusted public keys for every participant.
+   */
+  async verifySessionFileV1(
+    file: FileLike,
+    envelope: Parameters<typeof MajikSignature.verifySessionFile>[1],
+    options: Parameters<typeof MajikSignature.verifySessionFile>[2],
+    source: HistorySource = HistorySources.SYSTEM,
+  ): Promise<Awaited<ReturnType<typeof MajikSignature.verifySessionFile>>> {
+    const result = await MajikSignature.verifySessionFile(file, envelope, options);
+    const first = result.results[0];
+    if (first?.contentHash) {
+      this._recordHistory(this.getActiveAccountKey()?.fingerprint, {
+        reference_id: first.contentHash,
+        historyType: HistoryTypes.VERIFY,
+        status: result.valid ? HistoryStatuses.SUCCESS : HistoryStatuses.FAILED,
+        source,
+        operation: {
+          digest: first.contentHash,
+          detached: true,
+          sealed: false,
+          tsa: result.tsaResults.some((item) => item.present),
+        },
+        valid: result.valid,
+      }).catch((err) => console.warn(err));
+    }
+    this._emit("verify", result);
+    return result;
+  }
+
   /** Explicit V2 detached SignRoom signing compatibility API. */
   async signSessionFileV2(
     file: FileLike,
@@ -7405,6 +7482,38 @@ export class MajikSignatureClient extends MajikKeyClient<
     }
     this._emit("verify", result);
     return result;
+  }
+
+  /**
+   * Issue a legacy V1 timestamp token using the selected account's signing key.
+   *
+   * @remarks
+   * V1 timestamps are retained for compatibility with historical records.
+   * The supplied TSA fingerprint must match the selected signing identity.
+   */
+  async signTSAV1(
+    request: Parameters<typeof MajikSignature.signTSA>[0],
+    tsa: { id: string; signerFingerprint: string },
+    options?: NonNullable<Parameters<typeof MajikSignature.signTSA>[3]> & {
+      accountId?: string;
+    },
+  ): Promise<MajikTimestamp> {
+    return this._withSigningKey(options?.accountId, "signTSAV1", async (key) => {
+      if (tsa.signerFingerprint !== key.fingerprint) {
+        throw new Error("TSA signerFingerprint must match the selected account");
+      }
+      return MajikSignature.signTSA(request, key, tsa, {
+        ...(options?.timestamp !== undefined ? { timestamp: options.timestamp } : {}),
+      });
+    });
+  }
+
+  /** Verify a V1 timestamp attached to a legacy signature record. */
+  verifyTSAV1(
+    signature: MajikSignature,
+    trustedTsaPublicKeys?: Parameters<MajikSignature["verifyTSA"]>[0],
+  ) {
+    return signature.verifyTSA(trustedTsaPublicKeys);
   }
 
   /** Issue a nonce-bound V3 timestamp token for a prepared V3 request. */
