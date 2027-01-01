@@ -24,6 +24,14 @@ If private vulnerability reporting is unavailable, contact the repository mainta
 - Apply application-specific file-type, total-size, and workflow authorization rules. Streaming reduces source-file buffering; it does not make arbitrary input safe to render, extract, or execute.
 - Use maintained versions of this client and its dependencies. This project does not claim an independent third-party cryptographic audit or certification.
 
+## Protocol and trust considerations
+
+- New signatures, authenticated file seals, SignRoom session signatures, TSA tokens, and MJKSMAP batches created by the unsuffixed client APIs use Majik Signature V3.
+- Parsing and verification follow the declared V1/V2/V3 artifact schema. A failed parse, signature, trust, or policy check must not trigger a retry under another protocol version.
+- Cryptographic validity is not the same as signer identity or trust. Embedded public keys prove only that the artifact is internally consistent unless the application validates them through an independently trusted source.
+- V3 signer, sealer, TSA, timestamp, and algorithm-policy requirements should be supplied through trusted descriptors/providers appropriate to the application's threat model.
+- V3 chain-anchor requests are not broadcast automatically. Applications should use explicit, authenticated providers for evidence retrieval and validation.
+
 ## Supported versions
 
 Reports are assessed against the latest maintained release or development branch. This project does not currently publish a guaranteed security-support window for older versions; upgrading to the latest maintained version is recommended.

@@ -11,15 +11,19 @@ import { sha3_512 } from "@noble/hashes/sha3.js";
 import {
   MajikSignature,
   MajikSignatureMapV2,
+  MajikSignatureMapV3,
   MajikSignatureEnvelopeV2,
+  MajikSignatureEnvelopeV3,
   MajikSignatureRecordV1,
   MajikSignatureRecordV2,
+  MajikSignatureRecordV3,
   OfficeHandler,
 } from "@majikah/majik-signature";
 
 import {
   MajikSignatureClient,
   type MjksMapVerifyResultV2,
+  type MjksMapVerifyResultV3,
 } from "../src/majik-signature-client";
 import { getTestKey } from "./helpers/crypto";
 import {
@@ -1126,12 +1130,12 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
         contentType: "text/plain",
       });
 
-      expect(result.signature).toBeInstanceOf(MajikSignatureRecordV2);
+      expect(result.signature).toBeInstanceOf(MajikSignatureRecordV3);
       expect(result.signerId).toBe(keyA.fingerprint);
       expect(result.contentHash).toBeTruthy();
       expect(result.timestamp).toBeTruthy();
-      if (!(result.signature instanceof MajikSignatureRecordV2)) {
-        throw new Error("Expected a V2 signature record");
+      if (!(result.signature instanceof MajikSignatureRecordV3)) {
+        throw new Error("Expected a V3 signature record");
       }
       expect(result.signature.keys).toHaveLength(2);
       expect(result.signature.algorithms).toEqual(
@@ -1141,7 +1145,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
 
     it("supports signText, signAndSerialize and signToJSON", async () => {
       const textSignature = await client.signText("Hello text");
-      expect(textSignature).toBeInstanceOf(MajikSignatureRecordV2);
+      expect(textSignature).toBeInstanceOf(MajikSignatureRecordV3);
 
       const serialized = await client.signAndSerialize("Hello serialized");
       expect(typeof serialized).toBe("string");
@@ -1156,11 +1160,11 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
 
     it("supports signAndDetach and metadata/deserialize helpers", async () => {
       const detached = await client.signAndDetach("Detached payload");
-      expect(detached.signature).toBeInstanceOf(MajikSignatureRecordV2);
+      expect(detached.signature).toBeInstanceOf(MajikSignatureRecordV3);
       expect(typeof detached.serialized).toBe("string");
 
       const restored = client.deserializeSignature(detached.serialized);
-      expect(restored).toBeInstanceOf(MajikSignatureRecordV2);
+      expect(restored).toBeInstanceOf(MajikSignatureRecordV3);
       expect(restored.signerId).toBe(keyA.fingerprint);
 
       const metadata = client.getSignatureMetadata(detached.serialized);
@@ -1314,13 +1318,13 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
             contentType,
           });
 
-          expect(signature).toBeInstanceOf(MajikSignatureRecordV2);
-          expect(signature.version).toBe(2);
+          expect(signature).toBeInstanceOf(MajikSignatureRecordV3);
+          expect(signature.version).toBe(3);
           expect(signature.signerId).toBe(keyA.fingerprint);
           expect(signature.contentType).toBe(contentType);
           expect(signature.contentHash).toBeDefined();
           expect(signature.keys).toHaveLength(2);
-          expect(signature.algorithms).toEqual(expect.arrayContaining(["classic:ed25519", "pq:ml-dsa-87"]));
+          expect(signature.signatures.map((entry) => entry.alg)).toEqual(expect.arrayContaining(["classic:ed25519", "pq:ml-dsa-87"]));
         },
       );
     });
@@ -1355,7 +1359,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
     });
 
     it("round-trips V1 and V2 signature records through core CBOR dispatch", async () => {
-      const v2 = await client.signContent(DUMMY_CONTENT);
+      const v2 = await client.signContent(DUMMY_CONTENT, { protocolVersion: 2 });
       const restoredV2 = client.deserializeSignatureCBOR(v2.toCBOR());
 
       expect(restoredV2).toBeInstanceOf(MajikSignatureRecordV2);
@@ -1513,7 +1517,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
     });
 
     it("preserves the complete V2 file verification result and trusted key source", async () => {
-      const signed = await client.signFile(blobFromText("V2 file verification"));
+      const signed = await client.signFile(blobFromText("V2 file verification"), { protocolVersion: 2 });
       const result = await client.verifyFile(signed.blob, {
         key: keyA,
         mimeType: "text/plain",
@@ -1573,7 +1577,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       });
 
       expect(signed.blob).toBeInstanceOf(Blob);
-      expect(signed.envelope).toBeInstanceOf(MajikSignatureEnvelopeV2);
+      expect(signed.envelope).toBeInstanceOf(MajikSignatureEnvelopeV3);
       expect(signed.signature.signerId).toBe(keyA.fingerprint);
 
       const result = await client.verifyFileDetached(
@@ -1610,7 +1614,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       );
 
       expect(verification.valid).toBe(true);
-      expect(verification.fileVerification?.fileContentValid).toBe(true);
+      expect(verification.contentVerified).toBe(true);
     });
 
     it("retains compatibility with legacy canonicalized-ZIP detached ODT signatures", async () => {
@@ -1672,10 +1676,15 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
 
       expect(resultsA.valid).toBe(true);
       expect(resultsA.keySource).toBe("caller");
+      const otherSigner = resultsA.fileVerification?.results.find(
+        (entry) =>
+          "verification" in entry &&
+          entry.verification.signerId === keyB.fingerprint,
+      );
       expect(
-        resultsA.fileVerification?.results.find(
-          (entry) => entry.signerId === keyB.fingerprint,
-        )?.keySource,
+        otherSigner && "keySource" in otherSigner
+          ? otherSigner.keySource
+          : undefined,
       ).toBe("embedded");
       expect(resultsB.valid).toBe(true);
       expect(resultsB.keySource).toBe("caller");
@@ -1762,23 +1771,27 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
 
     it("supports file revision chains and verifies supplied revisions", async () => {
       const v1 = await client.signFile(blobFromText("version one"), {
+        protocolVersion: 2,
         contentType: "text/plain",
       });
 
       const v2Source = blobFromText("version two");
       const v2 = await client.signFile(v2Source, {
+        protocolVersion: 2,
         contentType: "text/plain",
         priorSignedFile: v1.blob,
         accountId: keyB.id,
       });
 
       const v3 = await client.signFile(blobFromText("version three"), {
+        protocolVersion: 2,
         contentType: "text/plain",
         priorSignedFile: v2.blob,
         accountId: keyC.id,
       });
 
       const chainResult = await client.verifyFileChain(v3.blob, {
+        protocolVersion: 2,
         mimeType: "text/plain",
       });
 
@@ -1829,8 +1842,11 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       ];
 
       const first = await client.signFile(base, {
+        protocolVersion: 2,
         contentType: "text/plain",
-        expectedSigners,
+        expectedSigners: expectedSigners.map((signer) => MajikSignatureClient.expectedSignerV2FromKey(
+          [keyA, keyB, keyC].find((key) => key.fingerprint === signer.signerId)!,
+        )),
       });
 
       expect(await client.isMultiSig(first.blob)).toBe(true);
@@ -1842,6 +1858,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       expect(signatories).toBeDefined();
 
       const signed = await client.signFile(first.blob, {
+        protocolVersion: 2,
         accountId: keyB.id,
         contentType: "text/plain",
       });
@@ -1891,13 +1908,13 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
         challengeId: "challenge-v2-1",
         policyHash: arrayToBase64(new Uint8Array(32)),
       };
-      const signed = await client.signSessionFile(
+      const signed = await client.signSessionFileV2(
         blobFromText("SignRoom V2 payload"),
         { sessionContext },
       );
       const expectedSigner = MajikSignatureClient.expectedSignerFromKey(keyA);
 
-      const verified = await client.verifySessionFile(
+      const verified = await client.verifySessionFileV2(
         signed.blob,
         signed.mjksig,
         {
@@ -1913,7 +1930,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       expect(verified.results).toHaveLength(1);
       expect(verified.results[0].valid).toBe(true);
 
-      const mismatched = await client.verifySessionFile(
+      const mismatched = await client.verifySessionFileV2(
         signed.blob,
         signed.mjksig,
         {
@@ -1932,13 +1949,13 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
     });
 
     it("issues, attaches, and verifies a trusted V2 TSA token", async () => {
-      const signed = await client.sign(DUMMY_CONTENT);
+      const signed = await client.sign(DUMMY_CONTENT, { protocolVersion: 2 });
       if (!(signed.signature instanceof MajikSignatureRecordV2)) {
         throw new Error("Expected a V2 signature record");
       }
       const request = signed.signature.buildTSARequestPayload();
-      const tsaSigner = MajikSignatureClient.expectedSignerFromKey(keyB);
-      const timestamp = await client.signTSA(
+      const tsaSigner = MajikSignatureClient.expectedSignerV2FromKey(keyB);
+      const timestamp = await client.signTSAV2(
         request,
         {
           id: "test-tsa",
@@ -1951,7 +1968,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
         timestamp,
         tsaSigner,
       );
-      const verification = await client.verifyTSA(attested, tsaSigner);
+      const verification = await client.verifyTSAV2(attested, tsaSigner);
 
       expect(verification.valid).toBe(true);
       expect(verification.trusted).toBe(true);
@@ -2001,7 +2018,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
 
       await expect(
         client.signFile(sealed.blob, { accountId: keyB.id }),
-      ).rejects.toThrow(/Cannot sign a sealed (?:v2 )?envelope/);
+      ).rejects.toThrow(/Cannot co-sign a sealed V3 envelope/);
     });
 
     it("returns a non-sealed result for an ordinary signed file", async () => {
@@ -2337,32 +2354,26 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       ];
     });
 
-    it("signs batch files into an MJKS map, reads and describes the map", async () => {
+    it("creates, reads, and describes authenticated V3 MJKSMAP batches by default", async () => {
       const result = await client.signBatchDetached(files);
 
-      expect(result.mode).toBe("map");
+      expect(result.manifest).toBeInstanceOf(MajikSignatureMapV3);
+      expect(result.manifest.size).toBe(2);
+      expect(result.manifest.toJSON().version).toBe(3);
+      expect(result.files).toHaveLength(2);
+      expect(await client.isMjksMap(result.manifest.toMJKSMAP())).toBe(true);
 
-      if (result.mode !== "map") {
-        throw new Error("Expected map batch result");
-      }
-
-      expect(result.map.size).toBe(2);
-      expect(result.map).toBeInstanceOf(MajikSignatureMapV2);
-      expect(result.map.toJSON().version).toBe(2);
-      expect(result.map.entries[0].contentHash.alg).toBeTruthy();
-      expect(await client.isMjksMap(result.mapBlob)).toBe(true);
-
-      const map = await client.readMjksMap(result.mapBlob);
-      expect(map).toBeInstanceOf(MajikSignatureMapV2);
+      const map = await client.readMjksMap(result.manifest.toMJKSMAP());
+      expect(map).toBeInstanceOf(MajikSignatureMapV3);
       expect(map.size).toBe(2);
 
-      const described = await client.describeMjksMap(result.mapBlob);
-      expect(described.version).toBe(2);
+      const described = await client.describeMjksMap(result.manifest);
+      expect(described.version).toBe(3);
       expect(described.size).toBe(2);
       expect(described.files).toHaveLength(2);
     });
 
-    it("keeps V1 batch output available and imports legacy maps into V2", async () => {
+    it("keeps V1 batch output and reads legacy maps without upgrading their schema", async () => {
       const legacy = await client.signBatchDetached(files, {
         protocolVersion: 1,
       });
@@ -2376,10 +2387,10 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       });
       expect(v1Map.size).toBe(2);
 
-      const normalized = await client.readMjksMap(legacy.mapBlob);
-      expect(normalized).toBeInstanceOf(MajikSignatureMapV2);
-      expect(normalized.toJSON().version).toBe(2);
-      expect(normalized.size).toBe(2);
+      const preserved = await client.readMjksMap(legacy.mapBlob);
+      expect(preserved.toJSON().version).toBe(1);
+      expect(preserved.size).toBe(2);
+      await expect(client.readMjksMap(legacy.mapBlob, { protocolVersion: 2 })).rejects.toThrow(/declares V1/i);
 
       const checked = await client.verifyMjksMap(
         legacy.mapBlob,
@@ -2396,6 +2407,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
 
     it("supports separate detached batch output", async () => {
       const result = await client.signBatchDetached(files, {
+        protocolVersion: 2,
         mode: "separate",
       });
 
@@ -2429,6 +2441,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
           mimeType: file.blob.type,
         })),
         {
+          protocolVersion: 2,
           mode: "map",
           onProgress: (update) => progress.push(update),
         },
@@ -2478,7 +2491,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
           totalBytes: file.blob.size,
           mimeType: file.blob.type,
         })),
-        { mode: "separate" },
+        { protocolVersion: 2, mode: "separate" },
       );
 
       expect(result.mode).toBe("separate");
@@ -2511,7 +2524,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
             totalBytes: 3,
           },
         ],
-        { continueOnError: true },
+        { protocolVersion: 2, continueOnError: true },
       );
       expect(result.mode).toBe("map");
       if (result.mode !== "map") throw new Error("Expected V2 map output");
@@ -2586,7 +2599,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       ).rejects.toThrow(/non-traversing relative path/i);
     });
     it("requires trusted signer keys for streaming MJKSMAP verification", async () => {
-      const signed = await client.signBatchDetached(files);
+      const signed = await client.signBatchDetached(files, { protocolVersion: 2 });
       if (signed.mode !== "map") throw new Error("Expected map output");
 
       await expect(
@@ -2602,7 +2615,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
     });
 
     it("verifies an MJKS map in trusted-key mode", async () => {
-      const signed = await client.signBatchDetached(files);
+      const signed = await client.signBatchDetached(files, { protocolVersion: 2 });
 
       if (signed.mode !== "map") {
         throw new Error("Expected map batch result");
@@ -2625,7 +2638,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
     });
 
     it("verifies an MJKS map in self-reported mode and reports missing files", async () => {
-      const signed = await client.signBatchDetached(files);
+      const signed = await client.signBatchDetached(files, { protocolVersion: 2 });
 
       if (signed.mode !== "map") {
         throw new Error("Expected map batch result");
@@ -2639,7 +2652,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
     });
 
     it("reports map path/content tampering instead of falsely verifying", async () => {
-      const signed = await client.signBatchDetached(files);
+      const signed = await client.signBatchDetached(files, { protocolVersion: 2 });
 
       if (signed.mode !== "map") {
         throw new Error("Expected map batch result");
@@ -2658,7 +2671,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
     });
 
     it("co-signs an existing map with another real account", async () => {
-      const initial = await client.signBatchDetached(files);
+      const initial = await client.signBatchDetached(files, { protocolVersion: 2 });
 
       if (initial.mode !== "map") {
         throw new Error("Expected map batch result");
@@ -2682,11 +2695,13 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
 
     it("verifies a V2 map containing signatures with different hash algorithms", async () => {
       const initial = await client.signBatchDetached(files, {
+        protocolVersion: 2,
         hashAlgorithm: "hash:sha-256",
       });
       if (initial.mode !== "map") throw new Error("Expected a V2 MJKSMAP");
 
       const cosigned = await client.cosignMjksMap(initial.mapBlob, files, {
+        protocolVersion: 2,
         accountId: keyB.id,
         hashAlgorithm: "hash:sha3-256",
       });
@@ -2697,8 +2712,8 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
         files,
         {
           expectedSigners: [
-            MajikSignatureClient.expectedSignerFromKey(keyA),
-            MajikSignatureClient.expectedSignerFromKey(keyB),
+            MajikSignatureClient.expectedSignerV2FromKey(keyA),
+            MajikSignatureClient.expectedSignerV2FromKey(keyB),
           ],
           requireAllPresent: true,
         },
@@ -2713,7 +2728,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
     });
 
     it("verifies signing order across V2 MJKSMAP entries", async () => {
-      const signed = await client.signBatchDetached(files);
+      const signed = await client.signBatchDetached(files, { protocolVersion: 2 });
       if (signed.mode !== "map") throw new Error("Expected a V2 MJKSMAP");
       const result = await client.verifyMjksMapOrder(signed.mapBlob, files, [keyA], {
         protocolVersion: 2, strict: true,
