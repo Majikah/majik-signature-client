@@ -772,7 +772,6 @@ export interface V3EnvelopeInfo {
   allowlist: ExpectedSignerV3[] | null;
   signatureCount: number;
   policy: ReturnType<MajikSignatureEnvelopeV3["toJSON"]>["policy"];
-  policyIntegrity: ReturnType<MajikSignatureEnvelopeV3["verifyPolicyIntegrity"]>;
 }
 
 export class MajikSignatureClient extends MajikKeyClient<
@@ -4776,7 +4775,6 @@ export class MajikSignatureClient extends MajikKeyClient<
       allowlist,
       signatureCount: envelope.signatures.length,
       policy,
-      policyIntegrity: envelope.verifyPolicyIntegrity(),
     };
   }
 
@@ -5884,7 +5882,13 @@ export class MajikSignatureClient extends MajikKeyClient<
       createdAt: map.createdAt,
       size: map.size,
       rootHash: map.rootHash,
-      rootEnvelope: map.rootEnvelope.getEnvelopeInfo(),
+      rootEnvelope: {
+        version: 3 as const,
+        issuerSignerId: map.rootEnvelope.policy.issuerSignerId,
+        signatureCount: map.rootEnvelope.signatures.length,
+        isSealed: map.rootEnvelope.isSealed,
+        policy: map.rootEnvelope.policy,
+      },
       files: map.entries.map((entry) => {
         const envelope = MajikSignatureEnvelopeV3.fromJSON(entry.envelope);
         return {
