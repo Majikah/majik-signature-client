@@ -4499,11 +4499,11 @@ export class MajikSignatureClient extends MajikKeyClient<
       const v2Envelope = await this.getV2Envelope(file, options);
       if (v2Envelope) return [...v2Envelope.signatures];
 
-      const extractedV3 = await MajikSignatureCore.extractEnvelope(file, options);
-      if (extractedV3.envelope) return [...extractedV3.envelope.signatures];
+      const v3Envelope = await this.getV3Envelope(file, options);
+      if (v3Envelope) return [...v3Envelope.signatures];
 
-      // Only reach V1 parsing when neither versioned V2 nor V3 envelope was
-      // present. A thrown versioned parser error is never hidden by fallback.
+      // The shared version resolver has now positively ruled out V2/V3 and
+      // positively recognized either a V1 record or an unsigned file.
       return await MajikSignature.extractFrom(file, options);
     } catch (err) {
       this._emit("error", err, { context: "extractSignature" });
@@ -4647,7 +4647,14 @@ export class MajikSignatureClient extends MajikKeyClient<
       alg: [],
       signatures: [],
     });
-    return this.signFile(file, { ...options, protocolVersion: 3, existingEnvelope: resetEnvelope });
+    const unsignedFile = await this.stripSignature(file, {
+      mimeType: options?.mimeType,
+    });
+    return this.signFile(unsignedFile, {
+      ...options,
+      protocolVersion: 3,
+      existingEnvelope: resetEnvelope,
+    });
   }
 
   /**
