@@ -2,7 +2,7 @@
 
 
 import { SerializedMajikContactGroup } from "@majikah/majik-contact";
-import { MajikContactGroupStorageAdapter } from "./_types";
+import { MajikContactGroupStorageAdapter } from "./_types.js";
 
 
 
