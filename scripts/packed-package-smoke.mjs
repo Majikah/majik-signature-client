@@ -121,6 +121,9 @@ try {
   for (const symbol of [
     "MajikSignatureEnvelopeV3",
     "MajikSignatureRecordV3",
+    "MajikSignatureOrderV3",
+    "SigningOrderV3JSON",
+    "SigningOrderVerificationV3",
   ]) {
     assert.ok(
       publicDeclarations.includes(symbol),

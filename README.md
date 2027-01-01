@@ -22,13 +22,13 @@ The 2.1 release upgrades encrypted reusable signature stamps to `@majikah/majik-
 
 ## Installation
 
-Requires Node.js **22.12.0 or newer** and uses `@majikah/majik-signature@^3.0.0`.
+Requires Node.js **22.12.0 or newer** and uses `@majikah/majik-signature@^3.0.1`, `@majikah/majik-key@^1.6.0`, and `@majikah/majik-key-client@^1.6.0`.
 
 ```bash
 npm install @majikah/majik-signature-client
 ```
 
-**Native Node ESM note:** this package's emitted relative imports use explicit `.js` specifiers. A full native Node import also loads `@majikah/majik-key-client@1.1.0`, whose published entry point currently contains an extensionless relative import that Node's strict ESM resolver cannot resolve. Until that upstream package publishes a corrected entry point, direct Node ESM loading of the client root may fail at that dependency; the client does not patch or mask the upstream module.
+**Native Node ESM note:** this package's emitted relative imports use explicit `.js` specifiers. A full native Node import also loads `@majikah/majik-key-client@1.6.0`; its current source entry point still re-exports `./majik-key-client` without a `.js` extension. Because the upstream package builds as native ESM, strict Node resolution may still fail at that dependency. The upgrade does not by itself close the root-import issue; keep the native ESM smoke test outstanding until the published artifact is confirmed to use resolvable specifiers.
 
 ## Initialize
 
@@ -216,7 +216,36 @@ V1/V2 envelope, map, and legacy ordering helpers remain available for existing d
 - `readMjksMap()` returns the declared V1/V2/V3 model and does not normalize historical manifests.
 - Use `protocolVersion: 1` or `2` to intentionally create legacy batch output.
 
-V3 signing-order verification is delegated through `verifySigningOrder()` and must use an authenticated V3 attestation; array order is not proof. The current core SDK 3.0.0 capability exposes verification but does not yet publicly export the V3 order constructor/parser, so applications need an order instance supplied by a separately available trusted core integration. Legacy V1/V2 order checks remain available through their compatibility APIs.
+V3 signing-order attestations are now available directly from the client package root through the core SDK 3.0.1 `MajikSignatureOrderV3` export. Create an issuer-signed attestation for a completed, authenticated V3 envelope, serialize it as JSON or deterministic CBOR, and verify it through the client's `verifySigningOrder()` adapter. Verification must receive the original content bytes and caller-trusted descriptors for every participant; signature-array position alone is not proof.
+
+```typescript
+import { MajikSignatureOrderV3 } from "@majikah/majik-signature-client";
+
+const order = await MajikSignatureOrderV3.create(
+  completedEnvelope,
+  [issuerKey.fingerprint, reviewerKey.fingerprint],
+  issuerKey,
+  { id: "approval-order-001" },
+);
+
+const verifiedOrder = await client.verifySigningOrder({
+  order: MajikSignatureOrderV3.fromCBOR(order.toCBOR()),
+  envelope: completedEnvelope,
+  expectedIssuer: MajikSignatureClient.expectedSignerFromKey(issuerKey),
+  options: {
+    content: originalContent,
+    expectedSigners: [
+      MajikSignatureClient.expectedSignerFromKey(reviewerKey),
+    ],
+  },
+});
+
+if (!verifiedOrder.valid) {
+  throw new Error(verifiedOrder.reason ?? "Signing order verification failed");
+}
+```
+
+Legacy V1/V2 order checks remain available through their compatibility APIs.
 
 The client-level `batchSignFiles()` helper fans out independent embedded file-signing calls and defaults to V3. It is not a replacement for the core SDK's MJKSMAP batch protocol.
 

@@ -4,7 +4,7 @@
 
 ### V3-first core integration (Phases A–C)
 
-- Upgrade to `@majikah/majik-signature@^3.0.0` and align the direct Majik Key dependency to `^1.6.0`.
+- Upgrade to `@majikah/majik-signature@^3.0.1`, align `@majikah/majik-key@^1.6.0`, and upgrade the base `@majikah/majik-key-client` dependency to `^1.6.0`.
 - Make unsuffixed content, embedded/detached file, seal, batch/MJKSMAP, SignRoom session, and TSA creation APIs V3-first.
 - Extend record JSON/CBOR parsing and hash metadata to V1/V2/V3 while preserving version-specific wire records.
 - Route V1/V2 compatibility workflows through explicit legacy core APIs and never retry a declared-version failure under another protocol.
@@ -21,7 +21,8 @@
 - Make malformed V2 detached MJKSIG parsing strict by inspecting the declared container version before calling the V2 parser; do not retry malformed V2 sidecars through the V1 parser.
 - Add compatibility and security regressions for V1/V2 raw/file/batch/session/TSA creation, mixed-version map parsing, truncated sidecars/manifests, protocol-label substitution, trusted-key mismatch, revision-chain tampering, and chain-anchor evidence binding.
 - Add a clean-consumer packed npm artifact smoke test to the Node 22/24 CI matrix and document the explicit legacy API surface and trust boundaries.
-- The V3 signing-order verifier remains a thin adapter to the core capability registry. Core SDK 3.0.0 does not yet publicly export the V3 order constructor/parser; this is documented as an upstream interoperability limitation rather than reimplemented in the client.
+- Re-export the core SDK 3.0.1 `MajikSignatureOrderV3` class and its JSON/verification types from the client package root; add JSON/CBOR round-trip, client-adapter verification, and tampered-order regressions.
+- Keep the native Node ESM root-import follow-up open: key-client 1.6.0's source entry still contains an extensionless relative re-export, so the published artifact must be checked before claiming strict Node ESM compatibility.
 
 ### Breaking changes
 

@@ -21,6 +21,7 @@ export {
   MajikSignatureEmbedV2,
   MajikSignatureEmbedV3,
   MajikSignatureProtocolImplementations,
+  MajikSignatureOrderV3,
 } from "@majikah/majik-signature";
 export type {
   ExpectedSigner,
@@ -55,6 +56,8 @@ export type {
   BatchVerifySummaryV3,
   BatchStreamingOptionsV3,
   BatchStreamingVerifyOptionsV3,
+  SigningOrderV3JSON,
+  SigningOrderVerificationV3,
 } from "@majikah/majik-signature";
 
 

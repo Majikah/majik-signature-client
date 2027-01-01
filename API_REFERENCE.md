@@ -1,12 +1,12 @@
 # API Reference
 
-This reference covers the V3-first public surface of `@majikah/majik-signature-client@3.0.0`. The package root is `@majikah/majik-signature-client`.
+This reference covers the V3-first public surface of `@majikah/majik-signature-client@3.0.0`. The package root is `@majikah/majik-signature-client`; the current upstream integration uses `@majikah/majik-signature@^3.0.1` and `@majikah/majik-key-client@^1.6.0`.
 
 ## Runtime requirement
 
-Node.js **22.12.0 or newer** is required by the underlying `@majikah/majik-signature@3.0.0` SDK.
+Node.js **22.12.0 or newer** is required by the underlying SDKs. The client currently targets `@majikah/majik-signature@^3.0.1`, `@majikah/majik-key@^1.6.0`, and `@majikah/majik-key-client@^1.6.0`.
 
-The client package's own emitted ESM modules use explicit relative `.js` specifiers. However, a full native Node ESM import also loads `@majikah/majik-key-client@1.1.0`; its published entry point currently contains an extensionless relative import that Node's strict ESM resolver cannot resolve. This is an upstream dependency limitation, not a client-owned path. Until a corrected upstream release is available, direct Node ESM loading of the package root may fail at that dependency.
+The client package's own emitted ESM modules use explicit relative `.js` specifiers. The key-client 1.6.0 source entry still re-exports `./majik-key-client` without a `.js` extension. Since that package builds as native ESM, strict Node resolution may still fail when importing the client root. The dependency upgrade does not establish that this limitation is fixed; keep a full native Node ESM smoke test outstanding until the published 1.6.0 artifact is checked.
 
 ## 3.0.0 protocol contract
 
@@ -236,7 +236,35 @@ Legacy V1/V2 signing-order and revision-set verification remains available. V3 u
 - `verifyFileRevisions()` and `verifyFileRevisionsDetached()` verify the actual bytes of every supplied V2 revision, in addition to policy, version-chain, and seal integrity.
 - V1 order, map-order, and revision verification remain available through explicit `protocolVersion: 1` compatibility paths. V1/V2 inputs remain on their declared protocol path. V3 signing-order attestations are checked with `verifySigningOrder()`; V3 revision evidence is checked with `verifyRevisionChain()`.
 
-V3 order attestations are verified through `verifySigningOrder()` and revision-chain commitments through `verifyRevisionChain()`. The client does not infer authenticated order from signature-array position.
+The client root re-exports `MajikSignatureOrderV3`, `SigningOrderV3JSON`, and `SigningOrderVerificationV3` from core SDK 3.0.1. Use the core class to create or parse attestations, then use `verifySigningOrder()` for the client-level verification adapter:
+
+```ts
+import {
+  MajikSignatureClient,
+  MajikSignatureOrderV3,
+} from "@majikah/majik-signature-client";
+
+const order = await MajikSignatureOrderV3.create(
+  completedEnvelope,
+  [issuerKey.fingerprint, reviewerKey.fingerprint],
+  issuerKey,
+  { id: "approval-order-001" },
+);
+
+const result = await client.verifySigningOrder({
+  order: MajikSignatureOrderV3.fromJSON(order.toJSON()),
+  envelope: completedEnvelope,
+  expectedIssuer: MajikSignatureClient.expectedSignerFromKey(issuerKey),
+  options: {
+    content: originalContent,
+    expectedSigners: [
+      MajikSignatureClient.expectedSignerFromKey(reviewerKey),
+    ],
+  },
+});
+```
+
+A valid result requires the original content bytes and caller-trusted descriptors for the issuer and every participant. JSON and deterministic-CBOR round trips are supported. The client does not infer authenticated order from signature-array position. Revision-chain commitments continue through `verifyRevisionChain()`.
 
 V2 embedded signature removal is supported by `stripSignature()`, which delegates to the core SDK's format-aware `MajikSignatureEmbedV2.getUnsignedFileBytes()` operation.
 
