@@ -5073,9 +5073,35 @@ export class MajikSignatureClient extends MajikKeyClient<
 
   async verifySeal(
     file: FileLike,
-    options?: { protocolVersion?: 1 | 2; mimeType?: string },
-  ): Promise<SealVerificationResult | ReturnType<MajikSignatureEnvelopeV2["verifySeal"]>> {
+    options?: {
+      protocolVersion?: 1 | 2 | 3;
+      mimeType?: string;
+      expectedSealer?: ExpectedSignerV3;
+      trustProvider?: TrustProvider;
+      algorithmPolicyProvider?: SignatureAlgorithmPolicyProvider;
+      now?: Date;
+    },
+  ): Promise<
+    SealVerificationResult |
+    ReturnType<MajikSignatureEnvelopeV2["verifySeal"]> |
+    ReturnType<MajikSignatureEnvelopeV3["verifySeal"]>
+  > {
     try {
+      if (options?.protocolVersion !== 1 && options?.protocolVersion !== 2) {
+        const extractedV3 = await MajikSignatureCore.extractEnvelope(file, {
+          mimeType: options?.mimeType,
+        });
+        if (extractedV3.envelope) {
+          return extractedV3.envelope.verifySeal(options?.expectedSealer, {
+            trustProvider: options?.trustProvider,
+            algorithmPolicyProvider: options?.algorithmPolicyProvider,
+            now: options?.now,
+          });
+        }
+        if (options?.protocolVersion === 3) {
+          return { valid: false, cryptographicallyValid: false, trusted: false, reason: "No V3 envelope is present" };
+        }
+      }
       if (options?.protocolVersion !== 1) {
         const envelope = await this.getV2Envelope(file, options);
         if (envelope) return envelope.verifySeal();
@@ -5090,18 +5116,25 @@ export class MajikSignatureClient extends MajikKeyClient<
     }
   }
 
-  /**
-   * Get seal metadata without verifying.
-   * @param file - Input file or Blob-like value to sign, verify, inspect, or transform.
-   * @param options - Optional operation-specific settings.
-   * @returns The result of the get seal info operation (`Promise<SealInfo | null>`).
-   * @throws {Error} When validation fails, required local data is unavailable, or the underlying operation cannot be completed.
-   */
   async getSealInfo(
     file: FileLike,
-    options?: { protocolVersion?: 1 | 2; mimeType?: string },
+    options?: { protocolVersion?: 1 | 2 | 3; mimeType?: string },
   ): Promise<SealInfo | null> {
     try {
+      if (options?.protocolVersion !== 1 && options?.protocolVersion !== 2) {
+        const extractedV3 = await MajikSignatureCore.extractEnvelope(file, {
+          mimeType: options?.mimeType,
+        });
+        const seal = extractedV3.envelope?.seal;
+        if (seal) {
+          return {
+            sealHash: `${seal.snapshotHash.alg}:${seal.snapshotHash.hash}`,
+            sealTimestamp: seal.timestamp,
+            sealedBy: seal.sealedBy,
+          };
+        }
+        if (options?.protocolVersion === 3) return null;
+      }
       if (options?.protocolVersion !== 1) {
         const envelope = await this.getV2Envelope(file, options);
         if (envelope) {
@@ -5124,18 +5157,18 @@ export class MajikSignatureClient extends MajikKeyClient<
     }
   }
 
-  /**
-   * Returns true if the file has a sealed envelope (structural check, no crypto).
-   * @param file - Input file or Blob-like value to sign, verify, inspect, or transform.
-   * @param options - Optional operation-specific settings.
-   * @returns The result of the is sealed operation (`Promise<boolean>`).
-   * @throws {Error} When validation fails, required local data is unavailable, or the underlying operation cannot be completed.
-   */
   async isSealed(
     file: FileLike,
-    options?: { protocolVersion?: 1 | 2; mimeType?: string },
+    options?: { protocolVersion?: 1 | 2 | 3; mimeType?: string },
   ): Promise<boolean> {
     try {
+      if (options?.protocolVersion !== 1 && options?.protocolVersion !== 2) {
+        const extractedV3 = await MajikSignatureCore.extractEnvelope(file, {
+          mimeType: options?.mimeType,
+        });
+        if (extractedV3.envelope) return !!extractedV3.envelope.seal;
+        if (options?.protocolVersion === 3) return false;
+      }
       if (options?.protocolVersion !== 1) {
         const envelope = await this.getV2Envelope(file, options);
         if (envelope) return envelope.isSealed;
@@ -5147,6 +5180,7 @@ export class MajikSignatureClient extends MajikKeyClient<
       throw err;
     }
   }
+
 
   // ── Stamps (encrypted reusable assets — signatures, audio, video, text) ────
 
