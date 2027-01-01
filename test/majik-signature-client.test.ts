@@ -1064,10 +1064,21 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       expect(v1Entry?.operation.digestEntry).toBeUndefined();
 
       await client.hydrateLogsForActiveAccount();
-      const restored = client.listHistoryForActiveAccount().find(
+      const hydratedLogs = client.listHistoryForActiveAccount();
+      const restoredV2 = hydratedLogs.find(
         (entry) => entry.reference_id === v2Reference,
       );
-      expect(restored?.operation.digestEntry).toEqual(v2.contentHashEntry);
+      const restoredV1 = hydratedLogs.find(
+        (entry) => entry.reference_id === v1.contentHash,
+      );
+
+      expect(restoredV2?.operation.digest).toBe(v2.contentHash);
+      expect(restoredV2?.operation.digestAlgorithm).toBe(v2.contentHashAlgorithm);
+      expect(restoredV2?.operation.digestEntry).toEqual(v2.contentHashEntry);
+      expect(restoredV1?.reference_id).toBe(v1.contentHash);
+      expect(restoredV1?.operation.digest).toBe(v1.contentHash);
+      expect(restoredV1?.operation.digestAlgorithm).toBeUndefined();
+      expect(restoredV1?.operation.digestEntry).toBeUndefined();
     });
 
     it("clears and restarts logs for the active account", async () => {
