@@ -5636,33 +5636,101 @@ export class MajikSignatureClient extends MajikKeyClient<
    * Sign detached files into a schema-v2 MJKSMAP or individual MJKSIG
    * sidecars. Select protocolVersion: 1 for legacy V1 output.
    */
+  /**
+   * Sign detached files into an authenticated V3 MJKSMAP by default.
+   * V1/V2 batch layouts remain available through explicit protocol selection.
+   */
   async signBatchDetached(
-    files: BatchFileInput[],
+    files: Array<BatchFileInput | BatchFileInputV3>,
     options?: ClientBatchSignOptions,
     source: HistorySource = HistorySources.SYSTEM,
   ): Promise<
-    BatchSignResultV2 | Awaited<ReturnType<typeof MajikSignature.signBatchDetached>>
+    BatchSignResultV2 |
+    SignBatchMapV3Result |
+    Awaited<ReturnType<typeof MajikSignature.signBatchDetached>>
   > {
-    const protocolVersion = options?.protocolVersion ?? 2;
+    const protocolVersion = options?.protocolVersion ?? 3;
     const { accountId, protocolVersion: _version, ...signOptions } = options ?? {};
     return this._withSigningKey(accountId, "signBatchDetached", async (key) => {
+      const identity = this._identityFromKey(key);
+
+      if (protocolVersion === 3) {
+        if (options?.mode === "separate") {
+          throw new TypeError("V3 batch signing produces an authenticated MJKSMAP; separate sidecars are a V1/V2 compatibility mode");
+        }
+        if (options?.continueOnError) {
+          throw new TypeError("V3 authenticated batch signing is atomic and does not support continueOnError");
+        }
+        const normalizedFiles: BatchFileInputV3[] = files.map((entry) => ({
+          path: entry.path,
+          file: "file" in entry ? entry.file : entry.blob,
+          ...("mimeType" in entry && entry.mimeType ? { mimeType: entry.mimeType } : {}),
+        }));
+        const result = await MajikSignatureCore.signBatchDetached(
+          normalizedFiles,
+          key,
+          {
+            fileOptions: {
+              algorithms: options?.algorithms,
+              hashAlgorithm: options?.hashAlgorithm,
+              policy: options?.policy as EnvelopePolicyOptionsV3 | undefined,
+              contentType: options?.contentType,
+              timestamp: options?.timestamp,
+              validUntil: options?.validUntil,
+              mimeType: options?.mimeType,
+            },
+          } satisfies SignBatchMapV3Options,
+        );
+
+        if (result.manifest.size > 0) {
+          const bytes = result.manifest.toMJKSMAPBytes();
+          const digest = await this._sha256Base64(bytes);
+          this._recordHistory(key.fingerprint, {
+            reference_id: digest,
+            historyType: HistoryTypes.SIGN,
+            status: HistoryStatuses.SUCCESS,
+            source,
+            operation: { digest, detached: true, sealed: false, tsa: false },
+            signerCount: 1,
+            data: bytes,
+            identity,
+          }).catch((err) => console.warn(err));
+        }
+        for (const entry of result.files) {
+          const bytes = new Uint8Array(await entry.signed.mjksig.arrayBuffer());
+          const digest = await this._sha256Base64(bytes);
+          this._recordHistory(key.fingerprint, {
+            reference_id: digest,
+            historyType: HistoryTypes.SIGN,
+            status: HistoryStatuses.SUCCESS,
+            source,
+            operation: { digest, detached: true, sealed: false, tsa: false },
+            signerCount: entry.signed.envelope.signatures.length,
+            data: bytes,
+            identity,
+          }).catch((err) => console.warn(err));
+        }
+        return result;
+      }
+
+      const legacyFiles: BatchFileInput[] = files.map((entry) => ({
+        path: entry.path,
+        blob: "blob" in entry ? entry.blob : entry.file,
+      }));
       const result =
         protocolVersion === 1
           ? await MajikSignature.signBatchDetached(
-              files,
+              legacyFiles,
               key,
               {
                 ...signOptions,
                 expectedSigners: options?.expectedSigners?.map((signer) =>
-                  this._asLegacyExpectedSigner(signer),
+                  this._asLegacyExpectedSigner(signer as ExpectedSigner | ExpectedSignerV2),
                 ),
               } as BatchSignOptions,
             )
-          : await MajikSignatureCore.signBatchDetached(
-              files.map((entry) => ({
-                path: entry.path,
-                blob: entry.blob,
-              })) as BatchFileInputV2[],
+          : await MajikSignatureCore.signBatchDetachedV2(
+              legacyFiles.map((entry) => ({ path: entry.path, blob: entry.blob })) as BatchFileInputV2[],
               key,
               {
                 mode: options?.mode,
@@ -5671,17 +5739,15 @@ export class MajikSignatureClient extends MajikKeyClient<
                 mimeType: options?.mimeType,
                 timestamp: options?.timestamp,
                 validUntil: options?.validUntil,
-                message: options?.message,
                 expectedSigners: options?.expectedSigners?.map((signer) =>
                   this._asExpectedSignerV2(signer),
                 ),
                 algorithms: options?.algorithms,
                 hashAlgorithm: options?.hashAlgorithm,
-                policy: options?.policy,
+                policy: options?.policy as EnvelopePolicyOptionsV2 | undefined,
               } satisfies BatchSignOptionsV2,
             );
 
-      const identity = this._identityFromKey(key);
       if (result.mode === "map") {
         if (result.map.size > 0) {
           const bytes = result.map.toMJKSMAPBytes();
@@ -5718,38 +5784,91 @@ export class MajikSignatureClient extends MajikKeyClient<
   }
 
   /**
-   * Sign exact one-shot byte sources as a bounded-memory V2 batch. V1 stream
-   * compatibility remains available with protocolVersion: 1.
+   * Sign exact one-shot sources with V3 streaming and an authenticated manifest
+   * by default. Explicit V1/V2 selections retain the legacy map/sidecar shape.
    */
   async signBatchDetachedStream(
-    files: StreamingBatchFileInput[],
+    files: Array<StreamingBatchFileInput | StreamingBatchFileInputV3>,
     options?: ClientBatchStreamingOptions,
     source: HistorySource = HistorySources.SYSTEM,
   ): Promise<
-    BatchSignResultV2 | Awaited<ReturnType<typeof MajikSignature.signBatchDetachedStream>>
+    BatchSignResultV2 |
+    Awaited<ReturnType<typeof MajikSignatureCore.signBatchDetachedStream>> |
+    Awaited<ReturnType<typeof MajikSignature.signBatchDetachedStream>>
   > {
-    validateStreamingBatchInputs(files, "signBatchDetachedStream");
+    validateStreamingBatchInputs(files as StreamingBatchFileInput[], "signBatchDetachedStream");
     validateStreamingMaxBytes(options?.streaming?.maxBytes, "signBatchDetachedStream");
-    if (
-      options?.mode !== undefined &&
-      options.mode !== "map" &&
-      options.mode !== "separate"
-    ) {
+    if (options?.mode !== undefined && options.mode !== "map" && options.mode !== "separate") {
       throw new TypeError('signBatchDetachedStream: mode must be "map" or "separate"');
     }
-    const protocolVersion = options?.protocolVersion ?? 2;
+    const protocolVersion = options?.protocolVersion ?? 3;
     const { accountId, protocolVersion: _version, ...streamOptions } = options ?? {};
 
     return this._withSigningKey(accountId, "signBatchDetachedStream", async (key) => {
+      const identity = this._identityFromKey(key);
+      if (protocolVersion === 3) {
+        if (options?.mode === "separate") {
+          throw new TypeError("V3 streaming batch signing produces an authenticated MJKSMAP; separate sidecars are a V1/V2 compatibility mode");
+        }
+        if (options?.continueOnError) {
+          throw new TypeError("V3 authenticated batch signing is atomic and does not support continueOnError");
+        }
+        const result = await MajikSignatureCore.signBatchDetachedStream(
+          files as StreamingBatchFileInputV3[],
+          key,
+          {
+            fileOptions: {
+              algorithms: options?.algorithms,
+              hashAlgorithm: options?.hashAlgorithm,
+              policy: options?.policy as EnvelopePolicyOptionsV3 | undefined,
+              contentType: options?.contentType,
+              timestamp: options?.timestamp,
+              validUntil: options?.validUntil,
+              mimeType: options?.mimeType,
+            },
+            ...(options?.streaming ? { streaming: options.streaming } : {}),
+            ...(options?.onProgress ? { onProgress: options.onProgress as BatchStreamingOptionsV3["onProgress"] } : {}),
+          } satisfies BatchStreamingOptionsV3,
+        );
+        const mapBytes = result.manifest.toMJKSMAPBytes();
+        const mapDigest = await this._sha256Base64(mapBytes);
+        this._recordHistory(key.fingerprint, {
+          reference_id: mapDigest,
+          historyType: HistoryTypes.SIGN,
+          status: HistoryStatuses.SUCCESS,
+          source,
+          operation: { digest: mapDigest, detached: true, sealed: false, tsa: false },
+          signerCount: 1,
+          data: mapBytes,
+          identity,
+        }).catch((err) => console.warn(err));
+        for (const entry of result.files) {
+          const bytes = new Uint8Array(await entry.mjksig.arrayBuffer());
+          const digest = await this._sha256Base64(bytes);
+          this._recordHistory(key.fingerprint, {
+            reference_id: digest,
+            historyType: HistoryTypes.SIGN,
+            status: HistoryStatuses.SUCCESS,
+            source,
+            operation: { digest, detached: true, sealed: false, tsa: false },
+            signerCount: entry.envelope.signatures.length,
+            data: bytes,
+            identity,
+          }).catch((err) => console.warn(err));
+        }
+        return result;
+      }
+
+      const legacyFiles = files as StreamingBatchFileInput[];
       const result =
         protocolVersion === 1
           ? await MajikSignature.signBatchDetachedStream(
-              files,
+              legacyFiles,
               key,
               streamOptions as BatchStreamingOptions,
             )
-          : await MajikSignatureCore.signBatchDetachedStream(
-              files as StreamingBatchFileInputV2[],
+          : await MajikSignatureCore.signBatchDetachedStreamV2(
+              legacyFiles as StreamingBatchFileInputV2[],
               key,
               {
                 mode: options?.mode,
@@ -5758,34 +5877,30 @@ export class MajikSignatureClient extends MajikKeyClient<
                 mimeType: options?.mimeType,
                 timestamp: options?.timestamp,
                 validUntil: options?.validUntil,
-                message: options?.message,
                 expectedSigners: options?.expectedSigners?.map((signer) =>
                   this._asExpectedSignerV2(signer),
                 ),
                 algorithms: options?.algorithms,
                 hashAlgorithm: options?.hashAlgorithm,
-                policy: options?.policy,
+                policy: options?.policy as EnvelopePolicyOptionsV2 | undefined,
                 streaming: options?.streaming,
-                onProgress: options?.onProgress,
+                onProgress: options?.onProgress as BatchStreamingOptionsV2["onProgress"],
               } satisfies BatchStreamingOptionsV2,
             );
 
-      const identity = this._identityFromKey(key);
       if (result.mode === "map") {
-        if (result.map.size > 0) {
-          const bytes = new Uint8Array(await result.mapBlob.arrayBuffer());
-          const digest = await this._sha256Base64(bytes);
-          this._recordHistory(key.fingerprint, {
-            reference_id: digest,
-            historyType: HistoryTypes.SIGN,
-            status: HistoryStatuses.SUCCESS,
-            source,
-            operation: { digest, detached: true, sealed: false, tsa: false },
-            signerCount: 1,
-            data: bytes,
-            identity,
-          }).catch((err) => console.warn(err));
-        }
+        const bytes = new Uint8Array(await result.mapBlob.arrayBuffer());
+        const digest = await this._sha256Base64(bytes);
+        this._recordHistory(key.fingerprint, {
+          reference_id: digest,
+          historyType: HistoryTypes.SIGN,
+          status: HistoryStatuses.SUCCESS,
+          source,
+          operation: { digest, detached: true, sealed: false, tsa: false },
+          signerCount: 1,
+          data: bytes,
+          identity,
+        }).catch((err) => console.warn(err));
       } else {
         for (const entry of result.signatures) {
           const bytes = new Uint8Array(await entry.blob.arrayBuffer());
