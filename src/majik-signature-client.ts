@@ -391,6 +391,24 @@ export interface MjksMapVerifyOptions extends BatchVerifyOptions {
   key?: MajikKey;
 }
 
+/** Options for V3 authenticated-map verification and caller-owned trust policy. */
+export interface MjksMapVerifyOptionsV3 extends Omit<BatchVerifyOptionsV3, "expectedSigners"> {
+  protocolVersion?: MjksMapProtocolVersion;
+  expectedSigners?: readonly ExpectedSignerV3[];
+  contactId?: string;
+  address?: MajikKeyAddress;
+  key?: MajikKey;
+}
+
+/** Options for streaming V3 authenticated-map verification. */
+export interface MjksMapStreamingVerifyOptionsV3 extends Omit<BatchStreamingVerifyOptionsV3, "expectedSigners"> {
+  protocolVersion?: MjksMapProtocolVersion;
+  expectedSigners?: readonly ExpectedSignerV3[];
+  contactId?: string;
+  address?: MajikKeyAddress;
+  key?: MajikKey;
+}
+
 /** Options for V2 map verification using one or more algorithm-indexed trusted signer sets. */
 export interface MjksMapVerifyOptionsV2
   extends Omit<BatchVerifyOptionsV2, "expectedSigners"> {
@@ -521,7 +539,7 @@ export interface ClientBatchSignOptions {
   expectedSigners?: readonly (ExpectedSigner | ExpectedSignerV2 | ExpectedSignerV3)[];
   algorithms?: readonly KeyId[];
   hashAlgorithm?: HashAlgorithmId;
-  policy?: EnvelopePolicyOptionsV2;
+  policy?: EnvelopePolicyOptionsV2 | EnvelopePolicyOptionsV3;
 }
 
 /** Client streaming batch options shared by the legacy and V3 implementations. */
@@ -6063,33 +6081,125 @@ export class MajikSignatureClient extends MajikKeyClient<
    * verification while other co-signers remain cryptographically checked
    * against their embedded public keys. Use protocolVersion: 1 for V1 maps.
    */
+  /**
+   * Verify a V1, V2, or authenticated V3 MJKSMAP. The logical schema version
+   * is resolved before the matching core parser/verifier is selected.
+   */
   async verifyMjksMap(
     mapInput: MjksMapInput,
-    files: BatchVerifyInput[],
-    options?: MjksMapVerifyOptionsV2 | MjksMapVerifyOptions,
+    files: Array<BatchVerifyInput | BatchVerifyInputV2 | BatchVerifyFileInputV3>,
+    options?: MjksMapVerifyOptionsV2 | MjksMapVerifyOptionsV3 | MjksMapVerifyOptions,
     source: HistorySource = HistorySources.SYSTEM,
-  ): Promise<MjksMapVerifyResultV2 | MjksMapVerifyResult> {
-    if (options?.protocolVersion === 1) {
+  ): Promise<MjksMapVerifyResultV3 | MjksMapVerifyResultV2 | MjksMapVerifyResult> {
+    const protocolVersion = options?.protocolVersion ?? await detectMjksMapProtocol(mapInput);
+    if (protocolVersion !== await detectMjksMapProtocol(mapInput)) {
+      throw new TypeError("Requested MJKSMAP protocol version does not match the artifact schema");
+    }
+
+    if (protocolVersion === 3) {
+      try {
+        const map = mapInput instanceof MajikSignatureMapV3
+          ? mapInput
+          : mapInput instanceof Blob || mapInput instanceof Uint8Array
+            ? await MajikSignatureMapV3.fromMJKSMAP(mapInput)
+            : await MajikSignatureMapV3.fromJSON(mapInput as MjksMapV3JSON);
+        const v3Options = options as MjksMapVerifyOptionsV3 | undefined;
+        const expectedSigners: ExpectedSignerV3[] = [
+          ...(v3Options?.expectedSigners ?? []),
+        ];
+        if (v3Options?.key) {
+          expectedSigners.push(MajikSignatureCore.expectedSignerFromKey(v3Options.key));
+        } else if (v3Options?.contactId) {
+          expectedSigners.push(...this.buildExpectedSigners([{ contactId: v3Options.contactId }]));
+        } else if (v3Options?.address) {
+          const key = await this._keys.getByAddress(v3Options.address);
+          if (!key) throw new Error("No local signing key matches the supplied address");
+          expectedSigners.push(MajikSignatureCore.expectedSignerFromKey(key));
+        }
+
+        const verification = await MajikSignatureCore.verifyFilesFromMjksMap(
+          map,
+          files.map((entry) => ({
+            path: entry.path,
+            file: "file" in entry ? entry.file : entry.blob,
+          })),
+          {
+            expectedSigners: expectedSigners.length ? expectedSigners : undefined,
+            expectedSignerId: v3Options?.expectedSignerId,
+            requireAllPresent: v3Options?.requireAllPresent,
+            expectedSealer: v3Options?.expectedSealer,
+            expectedTsa: v3Options?.expectedTsa,
+            trustProvider: v3Options?.trustProvider,
+            requireTrustedTimestamps: v3Options?.requireTrustedTimestamps,
+            maxTimestampAgeMs: v3Options?.maxTimestampAgeMs,
+            maxTimestampFutureSkewMs: v3Options?.maxTimestampFutureSkewMs,
+            algorithmPolicyProvider: v3Options?.algorithmPolicyProvider,
+            requireTrustedSigners: v3Options?.requireTrustedSigners,
+            requireTrustedSealer: v3Options?.requireTrustedSealer,
+            requiredSigners: v3Options?.requiredSigners,
+            quorum: v3Options?.quorum,
+            now: v3Options?.now,
+          } satisfies BatchVerifyOptionsV3,
+        );
+        const summary = MajikSignatureCore.summarizeBatchVerification(verification.files);
+        const result: MjksMapVerifyResultV3 = {
+          results: verification.files,
+          summary,
+          missingFromBatch: [...verification.missing],
+          trustedKeys: expectedSigners.length > 0 || v3Options?.trustProvider !== undefined,
+          verification,
+        } as MjksMapVerifyResultV3;
+
+        for (const entry of verification.files) {
+          if (entry.entryVerification) {
+            const digest = entry.entryVerification.results[0]?.verification.contentHash;
+            if (digest) {
+              const ref = `${digest.alg}:${digest.hash}`;
+              this._recordHistory(this.getActiveAccountKey()?.fingerprint, {
+                reference_id: ref,
+                historyType: HistoryTypes.VERIFY,
+                status: entry.valid ? HistoryStatuses.SUCCESS : HistoryStatuses.FAILED,
+                source,
+                operation: { ...historyDigestMetadata(digest, digest.hash), detached: true, sealed: false, tsa: false },
+                valid: entry.valid,
+              }).catch((err) => console.warn(err));
+            }
+          }
+        }
+        return result;
+      } catch (error) {
+        this._emit("error", error, { context: "verifyMjksMap" });
+        throw error;
+      }
+    }
+
+    if (protocolVersion === 1) {
       try {
         const map = mapInput instanceof MajikSignatureMap
           ? mapInput
-          : await MajikSignatureMap.from(mapInput as Blob | Uint8Array | MjksMapJSON);
+          : mapInput instanceof Blob || mapInput instanceof Uint8Array
+            ? await MajikSignatureMap.from(mapInput)
+            : await MajikSignatureMap.fromJSON(mapInput as MjksMapJSON);
         const publicKeys = await this._resolveSignerPublicKeys(options);
         let results: FileVerifyResult[];
+        const legacyFiles = files.map((entry) => ({
+          path: entry.path,
+          blob: "blob" in entry ? entry.blob : entry.file,
+        }));
         if (publicKeys) {
           results = await MajikSignature.verifyFilesFromMjksMap(
             map,
-            files,
+            legacyFiles,
             publicKeys,
             {
-              expectedSignerId: options.expectedSignerId,
-              now: options.now,
-              requireAllPresent: options.requireAllPresent,
+              expectedSignerId: options?.expectedSignerId,
+              now: options?.now,
+              requireAllPresent: options?.requireAllPresent,
             },
           );
         } else {
           results = [];
-          for (const file of files) {
+          for (const file of legacyFiles) {
             const resolved = await map.resolveEntry(file.path, file.blob);
             if (resolved.status === "not_found" || !resolved.entry) {
               results.push({ path: file.path, status: "not_in_map", reason: "No map entry matches this path or content" });
@@ -6100,10 +6210,7 @@ export class MajikSignatureClient extends MajikKeyClient<
               continue;
             }
             const perSignature = await this.verifyFileDetachedAllSignatures(
-              file.blob,
-              resolved.entry.envelope,
-              source,
-              options.now,
+              file.blob, resolved.entry.envelope, source, options?.now,
             );
             const valid = perSignature.length > 0 && perSignature.every((entry) => entry.valid);
             results.push({
@@ -6114,11 +6221,11 @@ export class MajikSignatureClient extends MajikKeyClient<
               ...(resolved.status === "relocated" ? { relocatedFrom: resolved.originalPath } : {}),
             });
           }
-          if (options.requireAllPresent && results.some((result) => result.status === "not_in_map")) {
+          if (options?.requireAllPresent && results.some((result) => result.status === "not_in_map")) {
             throw new Error("verifyMjksMap: one or more files are not in the map");
           }
         }
-        const covered = new Set(files.map((file) => this._normalizeMapPath(file.path)));
+        const covered = new Set(legacyFiles.map((file) => this._normalizeMapPath(file.path)));
         for (const result of results) if (result.relocatedFrom) covered.add(this._normalizeMapPath(result.relocatedFrom));
         return {
           results,
@@ -6134,18 +6241,22 @@ export class MajikSignatureClient extends MajikKeyClient<
 
     try {
       const v2Options = options as MjksMapVerifyOptionsV2 | undefined;
-      const map = mapInput instanceof MajikSignatureMap
-        ? MajikSignatureMapV2.fromLegacyJSON(mapInput.toJSON())
-        : await MajikSignatureMapV2.from(
-            mapInput as MajikSignatureMapV2 | MjksMapV2JSON | MjksMapJSON | Blob | Uint8Array,
-          );
+      const map = mapInput instanceof MajikSignatureMapV2
+        ? mapInput
+        : mapInput instanceof Blob || mapInput instanceof Uint8Array
+          ? await MajikSignatureMapV2.fromMJKSMAP(mapInput)
+          : await MajikSignatureMapV2.fromJSON(mapInput as MjksMapV2JSON);
       const expectedSigners = await this._resolveV2BatchExpectedSigners(v2Options);
       const allowEmbeddedSigners =
         v2Options?.allowEmbeddedSigners ??
         (expectedSigners.length === 0 || !!v2Options?.expectedSignerId);
-      const results = await MajikSignatureCore.verifyFilesFromMjksMap(
+      const legacyFiles: BatchVerifyInputV2[] = files.map((entry) => ({
+        path: entry.path,
+        blob: "blob" in entry ? entry.blob : entry.file,
+      }));
+      const results = await MajikSignatureCore.verifyFilesFromMjksMapV2(
         map,
-        files as BatchVerifyInputV2[],
+        legacyFiles,
         {
           expectedSigners: expectedSigners.length ? expectedSigners : undefined,
           expectedSignerId: v2Options?.expectedSignerId,
@@ -6158,13 +6269,13 @@ export class MajikSignatureClient extends MajikKeyClient<
         },
       );
       this._recordV2BatchVerificationHistory(results, source);
-      const covered = new Set(files.map((file) => this._normalizeMapPath(file.path)));
+      const covered = new Set(legacyFiles.map((file) => this._normalizeMapPath(file.path)));
       for (const result of results) {
         if (result.relocatedFrom) covered.add(this._normalizeMapPath(result.relocatedFrom));
       }
       return {
         results,
-        summary: MajikSignatureCore.summarizeBatchVerification(results),
+        summary: MajikSignatureCore.summarizeBatchVerificationV2(results),
         missingFromBatch: map.entries.map((entry) => entry.path).filter((path) => !covered.has(path)),
         trustedKeys: expectedSigners.length > 0,
       };
