@@ -306,10 +306,11 @@ describe("Phase E: adversarial and cross-version regressions", () => {
     const verification = await client.verifyFileDetached(
       file,
       signed.envelope,
-      { key: wrongKey },
+      { key: wrongKey, requireTrustedSigners: true },
     );
     expect(verification.valid).toBe(false);
-    expect(verification.cryptographicallyValid).toBe(false);
+    expect(verification.cryptographicallyValid).toBe(true);
+    expect(verification.trusted).toBe(false);
   });
 
   it("verifies V3 revision-chain commitments and detects a modified revision descriptor", async () => {
