@@ -741,6 +741,40 @@ function validateStreamingMaxBytes(maxBytes: unknown, operation: string): void {
  *
  * @see MajikKeyClient
  */
+/**
+ * V3-native participant metadata. Unlike the V1-compatible SignatoryInfo view,
+ * this preserves every indexed signature key and selected algorithm.
+ */
+export interface V3SignatoryInfo {
+  signerId: string;
+  keys: readonly { id: KeyId; publicKey: string }[];
+  algorithms: readonly KeyId[];
+  hasSigned: boolean;
+  signedAt?: string;
+}
+
+/** V3 expected/signed/pending participant breakdown for an allowlisted envelope. */
+export interface V3SignatoriesResult {
+  all: V3SignatoryInfo[];
+  signed: V3SignatoryInfo[];
+  pending: V3SignatoryInfo[];
+}
+
+/** V3 envelope status without projecting its policy or signer keys into V1/V2 fields. */
+export interface V3EnvelopeInfo {
+  version: 3;
+  isMultiSig: boolean;
+  hasMultipleSignatories: boolean;
+  isSealed: boolean;
+  sealInfo?: SealInfo;
+  issuer: V3SignatoryInfo | null;
+  signatories: V3SignatoriesResult | null;
+  allowlist: ExpectedSignerV3[] | null;
+  signatureCount: number;
+  policy: ReturnType<MajikSignatureEnvelopeV3["toJSON"]>["policy"];
+  policyIntegrity: ReturnType<MajikSignatureEnvelopeV3["verifyPolicyIntegrity"]>;
+}
+
 export class MajikSignatureClient extends MajikKeyClient<
   MajikContact,
   MajikContactMeta,
@@ -4644,6 +4678,129 @@ export class MajikSignatureClient extends MajikKeyClient<
       }
       throw v2Error;
     }
+  }
+
+  /**
+   * Extract a V3 envelope. If V3 extraction fails, only a positively
+   * recognized V1/V2 artifact is treated as another protocol; malformed
+   * versioned artifacts are not silently reinterpreted.
+   */
+  async getV3Envelope(
+    file: FileLike,
+    options?: { mimeType?: string },
+  ): Promise<MajikSignatureEnvelopeV3 | null> {
+    try {
+      const extracted = await MajikSignatureCore.extractEnvelope(file, options);
+      return extracted.envelope;
+    } catch (v3Error) {
+      try {
+        if (await this.getV2Envelope(file, options)) return null;
+      } catch {
+        // Continue only to positively recognize a V1 legacy artifact.
+      }
+      try {
+        const legacy = await MajikSignature.extractFrom(file, options);
+        if (legacy.length > 0) return null;
+      } catch {
+        // No older protocol positively recognized the file.
+      }
+      throw v3Error;
+    }
+  }
+
+  /** Read the full V3-native envelope model, including policy and all signer keys. */
+  async getV3EnvelopeInfo(
+    file: FileLike,
+    options?: { mimeType?: string },
+  ): Promise<V3EnvelopeInfo | null> {
+    const envelope = await this.getV3Envelope(file, options);
+    if (!envelope) return null;
+    const policy = envelope.policy;
+    const allowlist = policy.signers.mode === "allowlist"
+      ? policy.signers.allowedSigners.map((signer) => ({
+          signerId: signer.signerId,
+          keys: signer.keys.map((entry) => ({ id: entry.id, publicKey: entry.publicKey })),
+        }))
+      : null;
+    const participants = allowlist ?? envelope.signatures.map((signature) => ({
+      signerId: signature.signerId,
+      keys: signature.keys.map((entry) => ({ id: entry.id, publicKey: entry.publicKey })),
+    }));
+    const signedById = new Map(envelope.signatures.map((signature) => [signature.signerId, signature]));
+    const all = participants.map((signer): V3SignatoryInfo => {
+      const signed = signedById.get(signer.signerId);
+      return {
+        signerId: signer.signerId,
+        keys: signer.keys,
+        algorithms: signed?.algorithms ?? signer.keys.map((entry) => entry.id),
+        hasSigned: !!signed,
+        ...(signed ? { signedAt: signed.timestamp } : {}),
+      };
+    });
+    const signed = all.filter((entry) => entry.hasSigned);
+    const pending = all.filter((entry) => !entry.hasSigned);
+    const issuerSignature = signedById.get(policy.issuerSignerId);
+    const issuerSigner = participants.find((entry) => entry.signerId === policy.issuerSignerId);
+    const issuer: V3SignatoryInfo | null = issuerSigner
+      ? {
+          signerId: issuerSigner.signerId,
+          keys: issuerSigner.keys,
+          algorithms: issuerSignature?.algorithms ?? issuerSigner.keys.map((entry) => entry.id),
+          hasSigned: !!issuerSignature,
+          ...(issuerSignature ? { signedAt: issuerSignature.timestamp } : {}),
+        }
+      : null;
+    const seal = envelope.seal;
+    const sealInfo: SealInfo | undefined = seal
+      ? {
+          sealHash: `${seal.snapshotHash.alg}:${seal.snapshotHash.hash}`,
+          sealTimestamp: seal.timestamp,
+          sealedBy: seal.sealedBy,
+        }
+      : undefined;
+    return {
+      version: 3,
+      isMultiSig: policy.signers.mode === "allowlist",
+      hasMultipleSignatories: participants.length > 1 || envelope.signatures.length > 1,
+      isSealed: envelope.isSealed,
+      ...(sealInfo ? { sealInfo } : {}),
+      issuer,
+      signatories: allowlist ? { all, signed, pending } : null,
+      allowlist,
+      signatureCount: envelope.signatures.length,
+      policy,
+      policyIntegrity: envelope.verifyPolicyIntegrity(),
+    };
+  }
+
+  /** Return the V3 algorithm-indexed signer allowlist without legacy projection. */
+  async getV3Allowlist(
+    file: FileLike,
+    options?: { mimeType?: string },
+  ): Promise<ExpectedSignerV3[] | null> {
+    const envelope = await this.getV3Envelope(file, options);
+    return envelope?.policy.signers.mode === "allowlist"
+      ? envelope.policy.signers.allowedSigners.map((signer) => ({
+          signerId: signer.signerId,
+          keys: signer.keys.map((entry) => ({ id: entry.id, publicKey: entry.publicKey })),
+        }))
+      : null;
+  }
+
+  /** Return the V3 expected/signed/pending breakdown for an allowlisted envelope. */
+  async getV3Signatories(
+    file: FileLike,
+    options?: { mimeType?: string },
+    filter: SignatoriesFilter = "all",
+  ): Promise<V3SignatoriesResult | null> {
+    const info = await this.getV3EnvelopeInfo(file, options);
+    if (!info?.signatories) return null;
+    const { all, signed, pending } = info.signatories;
+    return {
+      all: filter === "signed" ? signed : filter === "pending" ? pending : all,
+      signed,
+      pending,
+    };
   }
 
   /** Read V2 policy, signer, hash-algorithm, revision, and integrity metadata. */
