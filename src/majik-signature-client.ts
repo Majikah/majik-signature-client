@@ -4355,27 +4355,17 @@ export class MajikSignatureClient extends MajikKeyClient<
     file: FileLike,
     options?: { mimeType?: string },
   ): Promise<ClientSignatureRecord[]> {
-    let v2Error: unknown;
     try {
-      const extracted = await MajikSignatureCore.extractEnvelope(file, options);
-      if (
-        extracted.envelope &&
-        this._hasV2PayloadSignature(extracted.envelope)
-      ) {
-        return [...extracted.envelope.signatures];
-      }
-      if (extracted.envelope?.signatures.length) {
-        return await MajikSignature.extractFrom(file, options);
-      }
-    } catch (err) {
-      v2Error = err;
-    }
-    try {
-      // The V1 parser must positively recognize V1 records before any legacy
-      // compatibility path is selected; this is parsing, not verification.
+      const v2Envelope = await this.getV2Envelope(file, options);
+      if (v2Envelope) return [...v2Envelope.signatures];
+
+      const extractedV3 = await MajikSignatureCore.extractEnvelope(file, options);
+      if (extractedV3.envelope) return [...extractedV3.envelope.signatures];
+
+      // Only reach V1 parsing when neither versioned V2 nor V3 envelope was
+      // present. A thrown versioned parser error is never hidden by fallback.
       return await MajikSignature.extractFrom(file, options);
-    } catch (legacyError) {
-      const err = v2Error ?? legacyError;
+    } catch (err) {
       this._emit("error", err, { context: "extractSignature" });
       throw err;
     }
@@ -4398,8 +4388,14 @@ export class MajikSignatureClient extends MajikKeyClient<
           file,
           { mimeType: options?.mimeType },
         );
-        const owned = Uint8Array.from(unsigned.bytes).buffer as ArrayBuffer;
-        return new Blob([owned], { type: unsigned.mimeType });
+        return new Blob([Uint8Array.from(unsigned.bytes)], { type: unsigned.mimeType });
+      }
+      const extractedV3 = await MajikSignatureCore.extractEnvelope(file, options);
+      if (extractedV3.envelope) {
+        const unsigned = await MajikSignatureEmbedV3.prepareDetachedContent(file, {
+          mimeType: options?.mimeType,
+        });
+        return new Blob([unsigned.content], { type: unsigned.mimeType });
       }
       return await MajikSignature.stripFrom(file, options);
     } catch (err) {
@@ -4419,17 +4415,12 @@ export class MajikSignatureClient extends MajikKeyClient<
     file: FileLike,
     options?: { mimeType?: string },
   ): Promise<boolean> {
-    let v2Error: unknown;
     try {
-      const extracted = await MajikSignatureCore.extractEnvelope(file, options);
-      if (extracted.envelope) return extracted.envelope.signatures.length > 0;
-    } catch (err) {
-      v2Error = err;
-    }
-    try {
+      if (await this.getV2Envelope(file, options)) return true;
+      const extractedV3 = await MajikSignatureCore.extractEnvelope(file, options);
+      if (extractedV3.envelope) return extractedV3.envelope.signatures.length > 0;
       return await MajikSignature.isSigned(file, options);
-    } catch (legacyError) {
-      const err = v2Error ?? legacyError;
+    } catch (err) {
       this._emit("error", err, { context: "isFileSigned" });
       throw err;
     }
