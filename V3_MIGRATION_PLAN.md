@@ -85,8 +85,7 @@ This is a major-version migration. It must update the public TypeScript contract
 - [x] Cover V3 policy integrity versus signer trust, timestamp request binding and freshness, indexed contact-to-signer resolution, and SignRoom challenge substitution.
 - [x] Add a public V3 signing-order round-trip test using the core SDK 3.0.1 `MajikSignatureOrderV3` factory/parser; re-export the class and JSON/verification contracts from the client root and exercise the client verification adapter.
 - [x] Assert V1/V2 history digest metadata survives history hydration unchanged. The `AppDataSnapshot` backup contract contains contacts, groups, stamps, and preferences; it does not carry signature artifacts or history logs, so there is no signature-artifact restore migration path.
-- [ ] Re-run Type Check, Lint, tests, build, packed-tarball integrity, and Vite consumer-bundle smoke on Node 22 and 24 for the 3.0.1 release candidate.
-- [ ] Confirm the packed client can be consumed and bundled from a clean front-end application using Vite on Node 22 and 24.
+- [ ] Re-run Type Check, Lint, tests, build, packed-tarball integrity, and the Vite clean-consumer bundle smoke on Node 22 and 24 for the 3.0.1 release candidate.
 
 ### Phase 6 — Documentation and 3.0.1 release preparation
 

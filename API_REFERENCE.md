@@ -2,9 +2,9 @@
 
 This reference covers the V3-first public surface of `@majikah/majik-signature-client@3.0.1`. The package root is `@majikah/majik-signature-client`; the current upstream integration uses `@majikah/majik-signature@^3.0.1` and `@majikah/majik-key-client@^1.6.0`.
 
-## Runtime requirement
+## Tooling and consumption
 
-Node.js **22.12.0 or newer** is required by the underlying SDKs. The client currently targets `@majikah/majik-signature@^3.0.1`, `@majikah/majik-key@^1.6.0`, and `@majikah/majik-key-client@^1.6.0`.
+Node.js **22.12.0 or newer** is the minimum supported environment for repository tooling, CI, and the Vite consumer-bundle check; it is not a claim of Node.js runtime support. The client currently targets `@majikah/majik-signature@^3.0.1`, `@majikah/majik-key@^1.6.0`, and `@majikah/majik-key-client@^1.6.0`.
 
 This package is intended for browser applications and is consumed through a front-end bundler (for example, Vite, Rollup, or Webpack). It does not target direct native Node.js runtime imports or CLI use. The repository's Node.js 22.12+ requirement applies to package tooling and CI.
 

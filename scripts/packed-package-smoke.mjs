@@ -97,7 +97,7 @@ try {
       'if (typeof MajikSignatureClient !== "function") throw new Error("Missing MajikSignatureClient root export");',
       'if (typeof MajikSignatureOrderV3 !== "function") throw new Error("Missing MajikSignatureOrderV3 root export");',
       'export { MajikSignatureClient, MajikSignatureOrderV3 };',
-    ].join("\\n"),
+    ].join("\n"),
   );
   const bundleDirectory = join(temporaryDirectory, "consumer-bundle");
   await buildWithVite({
