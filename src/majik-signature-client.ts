@@ -2811,7 +2811,7 @@ export class MajikSignatureClient extends MajikKeyClient<
     try {
       const parsed = parseSignatureRecord(signature);
       if (options?.key && isV3SignatureRecord(parsed)) {
-        return this.verify(content, parsed, MajikSignatureCore.expectedSignerFromKeyV2(options.key), source, options.now);
+        return this.verify(content, parsed, MajikSignatureCore.expectedSignerFromKey(options.key), source, options.now);
       }
       if (options?.key && isV2SignatureRecord(parsed)) {
         const trustedSigner = MajikSignatureCore.expectedSignerFromKeyV2(options.key);
@@ -4250,15 +4250,7 @@ export class MajikSignatureClient extends MajikKeyClient<
     key: MajikKey,
     algorithms?: readonly KeyId[],
   ): ExpectedSignerV3 {
-    return MajikSignatureCore.expectedSignerFromKeyV2(key, algorithms);
-  }
-
-  /** Build a V2 algorithm-indexed signer descriptor for legacy V2 workflows. */
-  static expectedSignerV2FromKey(
-    key: MajikKey,
-    algorithms?: readonly KeyId[],
-  ): ExpectedSignerV2 {
-    return MajikSignatureCore.expectedSignerFromKeyV2(key, algorithms);
+    return MajikSignatureCore.expectedSignerFromKey(key, algorithms);
   }
 
   /** Build the legacy fixed-field signer shape for explicit V1 operations. */
@@ -4289,15 +4281,17 @@ export class MajikSignatureClient extends MajikKeyClient<
   buildExpectedSignersV2(refs: readonly SignerRef[]): ExpectedSignerV2[] {
     return refs.map((ref) => {
       if ("contactId" in ref) {
+        const own = this._keys.get(ref.contactId);
+        if (own?.hasSigningKeys) return MajikSignatureCore.expectedSignerFromKeyV2(own);
         const contact = this._contacts.getContact(ref.contactId);
         if (!contact) throw new Error(`Contact not found: "${ref.contactId}"`);
         return this._expectedSignerV2FromContact(contact);
       }
-      if ("keys" in ref) return ref;
+      if ("keys" in ref) return ref as ExpectedSignerV2;
       if (typeof (ref as ExpectedSigner).edPublicKey === "string") {
         return this._asExpectedSignerV2(ref as ExpectedSigner);
       }
-      return MajikSignatureCore.expectedSignerFromKey(ref as MajikKey);
+      return MajikSignatureCore.expectedSignerFromKeyV2(ref as MajikKey);
     });
   }
 
@@ -4416,7 +4410,7 @@ export class MajikSignatureClient extends MajikKeyClient<
         if (v2Envelope.isSealed) {
           return { permitted: false, reason: "The V2 envelope is sealed" };
         }
-        const signer = MajikSignatureCore.expectedSignerFromKey(key);
+        const signer = MajikSignatureCore.expectedSignerFromKeyV2(key);
         try {
           v2Envelope.assertPolicyAllows(
             signer.signerId,
@@ -5041,23 +5035,6 @@ export class MajikSignatureClient extends MajikKeyClient<
   }
 
   /** Build V2 expected-signer descriptors for explicitly selected legacy V2 workflows. */
-  buildExpectedSignersV2(refs: readonly SignerRef[]): ExpectedSignerV2[] {
-    return refs.map((ref) => {
-      if ("contactId" in ref) {
-        const own = this._keys.get(ref.contactId);
-        if (own?.hasSigningKeys) return MajikSignatureCore.expectedSignerFromKeyV2(own);
-        const contact = this._contacts.getContact(ref.contactId);
-        if (!contact) throw new Error(`Contact not found: "${ref.contactId}"`);
-        return this._expectedSignerV2FromContact(contact);
-      }
-      if ("keys" in ref) return ref as ExpectedSignerV2;
-      if (typeof (ref as ExpectedSigner).edPublicKey === "string") {
-        return this._asExpectedSignerV2(ref as ExpectedSigner);
-      }
-      return MajikSignatureCore.expectedSignerFromKeyV2(ref as MajikKey);
-    });
-  }
-
   /** Build fixed-field V1 expected-signer objects for historical V1 APIs. */
   buildExpectedSignersV1(refs: readonly SignerRef[]): ExpectedSigner[] {
     return refs.map((ref) => {
