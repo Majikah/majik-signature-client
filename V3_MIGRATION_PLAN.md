@@ -1,6 +1,6 @@
 # Majik Signature Client 3.0.0 — V3-first migration plan
 
-**Status:** Phases A–D implemented; Phase E adversarial suite and CI pass, with upstream/runtime and history-round-trip follow-ups tracked below  
+**Status:** Phases A–D implemented; Phase E adversarial suite and CI pass, with upstream signed-order and native Node ESM follow-ups tracked below  
 **Target:** `master`  
 **Release target:** `3.0.0`  
 **Upstream:** `@majikah/majik-signature@3.0.0`
