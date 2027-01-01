@@ -268,6 +268,49 @@ describe("Phase E: adversarial and cross-version regressions", () => {
     expect(rejected.fileVerification?.trusted).toBe(false);
   });
 
+  it("enforces V3 TSA request binding, trusted identity, and freshness", async () => {
+    await client.keyManager.save(wrongKey);
+    const signature = await client.signContent("V3 timestamp subject", {
+      timestamp: STAMP,
+    });
+    if (!(signature instanceof MajikSignatureRecordV3)) {
+      throw new Error("Expected the unsuffixed signing method to produce V3");
+    }
+
+    const request = signature.buildTSARequestPayload();
+    const tsaSigner = MajikSignatureClient.expectedSignerFromKey(wrongKey);
+    const token = await client.signTSA(
+      request,
+      {
+        id: "compatibility-v3-tsa",
+        signerFingerprint: wrongKey.fingerprint,
+      },
+      {
+        accountId: wrongKey.id,
+        timestamp: STAMP,
+      },
+    );
+    const stamped = await client.attachTSA(signature, token, tsaSigner, {
+      now: new Date(STAMP),
+    });
+
+    const valid = await client.verifyTSA(stamped, tsaSigner, {
+      now: new Date(STAMP),
+    });
+    expect(valid.valid).toBe(true);
+    expect(valid.cryptographicallyValid).toBe(true);
+    expect(valid.trusted).toBe(true);
+    expect(valid.requestMatched).toBe(true);
+    expect(valid.fresh).toBe(true);
+
+    const stale = await client.verifyTSA(stamped, tsaSigner, {
+      now: new Date("2026-12-31T12:00:05.000Z"),
+      maxAgeMs: 1,
+    });
+    expect(stale.valid).toBe(false);
+    expect(stale.fresh).toBe(false);
+  });
+
   it("rejects a truncated V2 sidecar without invoking the V1 envelope parser", async () => {
     const file = blobFromText("strict detached parser");
     const signed = await client.signFileDetachedV2(file);
