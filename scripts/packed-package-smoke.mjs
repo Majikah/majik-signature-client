@@ -69,60 +69,59 @@ try {
     consumerDirectory,
   );
 
-  await writeFile(
-    join(consumerDirectory, "smoke.mjs"),
-    `import assert from "node:assert/strict";
-import {
-  MajikSignatureClient,
-  MajikSignatureEnvelopeV3,
-  MajikSignatureRecordV3,
-} from "@majikah/majik-signature-client";
-
-assert.equal(typeof MajikSignatureClient, "function");
-assert.equal(typeof MajikSignatureEnvelopeV3, "function");
-assert.equal(typeof MajikSignatureRecordV3, "function");
-
-const requiredMethods = [
-  "signV1",
-  "signV2",
-  "signContentV1",
-  "signContentV2",
-  "signFileV1",
-  "signFileV2",
-  "signFileDetachedV1",
-  "signFileDetachedV2",
-  "sealV1",
-  "sealV2",
-  "batchSignFilesV1",
-  "batchSignFilesV2",
-  "signBatchDetachedV1",
-  "signBatchDetachedV2",
-  "signBatchDetachedStreamV1",
-  "signBatchDetachedStreamV2",
-  "signSessionFileV1",
-  "verifySessionFileV1",
-  "signSessionFileV2",
-  "verifySessionFileV2",
-  "signTSAV1",
-  "verifyTSAV1",
-  "signTSAV2",
-  "verifyTSAV2",
-  "buildRevisionChainHash",
-  "verifyRevisionChain",
-  "verifySigningOrder",
-  "createChainAnchorRequest",
-  "verifyChainAnchor",
-];
-
-for (const method of requiredMethods) {
-  assert.equal(
-    typeof MajikSignatureClient.prototype[method],
-    "function",
-    `packed package is missing MajikSignatureClient.${method}`,
-  );
-}
-`,
-  );
+  const smokeSource = [
+    'import assert from "node:assert/strict";',
+    'import {',
+    '  MajikSignatureClient,',
+    '  MajikSignatureEnvelopeV3,',
+    '  MajikSignatureRecordV3,',
+    '} from "@majikah/majik-signature-client";',
+    '',
+    'assert.equal(typeof MajikSignatureClient, "function");',
+    'assert.equal(typeof MajikSignatureEnvelopeV3, "function");',
+    'assert.equal(typeof MajikSignatureRecordV3, "function");',
+    '',
+    'const requiredMethods = [',
+    '  "signV1",',
+    '  "signV2",',
+    '  "signContentV1",',
+    '  "signContentV2",',
+    '  "signFileV1",',
+    '  "signFileV2",',
+    '  "signFileDetachedV1",',
+    '  "signFileDetachedV2",',
+    '  "sealV1",',
+    '  "sealV2",',
+    '  "batchSignFilesV1",',
+    '  "batchSignFilesV2",',
+    '  "signBatchDetachedV1",',
+    '  "signBatchDetachedV2",',
+    '  "signBatchDetachedStreamV1",',
+    '  "signBatchDetachedStreamV2",',
+    '  "signSessionFileV1",',
+    '  "verifySessionFileV1",',
+    '  "signSessionFileV2",',
+    '  "verifySessionFileV2",',
+    '  "signTSAV1",',
+    '  "verifyTSAV1",',
+    '  "signTSAV2",',
+    '  "verifyTSAV2",',
+    '  "buildRevisionChainHash",',
+    '  "verifyRevisionChain",',
+    '  "verifySigningOrder",',
+    '  "createChainAnchorRequest",',
+    '  "verifyChainAnchor",',
+    '];',
+    '',
+    'for (const method of requiredMethods) {',
+    '  assert.equal(',
+    '    typeof MajikSignatureClient.prototype[method],',
+    '    "function",',
+    '    "packed package is missing MajikSignatureClient." + method,',
+    '  );',
+    '}',
+  ].join("\\n");
+  await writeFile(join(consumerDirectory, "smoke.mjs"), smokeSource);
 
   const smoke = spawnSync(process.execPath, ["smoke.mjs"], {
     cwd: consumerDirectory,
