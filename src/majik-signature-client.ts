@@ -2018,11 +2018,11 @@ export class MajikSignatureClient extends MajikKeyClient<
     }>,
     options?: {
       accountId?: string;
-      protocolVersion?: 1 | 2;
-      expectedSigners?: Array<ExpectedSigner | ExpectedSignerV2>;
+      protocolVersion?: 1 | 2 | 3;
+      expectedSigners?: Array<ExpectedSigner | ExpectedSignerV2 | ExpectedSignerV3>;
       algorithms?: readonly KeyId[];
       hashAlgorithm?: HashAlgorithmId;
-      policy?: EnvelopePolicyOptionsV2;
+      policy?: EnvelopePolicyOptionsV2 | EnvelopePolicyOptionsV3;
       message?: string;
     },
     source: HistorySource = HistorySources.SYSTEM,
@@ -2037,9 +2037,10 @@ export class MajikSignatureClient extends MajikKeyClient<
     return this._withSigningKey(options?.accountId, "batchSignFiles", (key) =>
       Promise.all(files.map(async (entry) => {
         try {
-          const protocolVersion = options?.protocolVersion ?? 2;
+          const protocolVersion = options?.protocolVersion ?? 3;
           let result:
             | SignFileV2Result
+            | SignFileV3Result
             | Awaited<ReturnType<typeof MajikSignature.signFile>>;
           if (protocolVersion === 1) {
             result = await MajikSignature.signFile(entry.file, key, {
@@ -2049,25 +2050,23 @@ export class MajikSignatureClient extends MajikKeyClient<
               validUntil: entry.validUntil,
               priorSignedFile: entry.priorSignedFile,
               expectedSigners: (options?.expectedSigners ?? []).map((signer) =>
-                this._asLegacyExpectedSigner(signer),
+                this._asLegacyExpectedSigner(signer as ExpectedSigner | ExpectedSignerV2),
               ),
               message: options?.message,
             });
-          } else {
+          } else if (protocolVersion === 2) {
             let existingEnvelope: EnvelopeInputV2 | undefined;
             if (entry.priorSignedFile) {
-              const prior = await MajikSignatureCore.extractEnvelope(
+              const prior = await MajikSignatureCore.extractEnvelopeV2(
                 entry.priorSignedFile,
                 { mimeType: entry.mimeType },
               );
               if (!prior.envelope) {
-                throw new Error(
-                  "priorSignedFile must contain a V2 envelope; select protocolVersion: 1 for a legacy revision chain",
-                );
+                throw new Error("priorSignedFile must contain a V2 envelope; use protocolVersion: 1 for legacy revisions");
               }
               existingEnvelope = prior.envelope;
             }
-            result = await MajikSignatureCore.signFile(entry.file, key, {
+            result = await MajikSignatureCore.signFileV2(entry.file, key, {
               contentType: entry.contentType,
               timestamp: entry.timestamp,
               mimeType: entry.mimeType,
@@ -2078,8 +2077,32 @@ export class MajikSignatureClient extends MajikKeyClient<
               ),
               algorithms: options?.algorithms,
               hashAlgorithm: options?.hashAlgorithm,
-              policy: options?.policy,
+              policy: options?.policy as EnvelopePolicyOptionsV2 | undefined,
               message: options?.message,
+            });
+          } else {
+            let existingEnvelope: EnvelopeInputV3 | undefined;
+            if (entry.priorSignedFile) {
+              const prior = await MajikSignatureCore.extractEnvelope(entry.priorSignedFile, {
+                mimeType: entry.mimeType,
+              });
+              if (!prior.envelope) {
+                throw new Error("priorSignedFile must contain a V3 envelope");
+              }
+              existingEnvelope = prior.envelope;
+            }
+            result = await MajikSignatureCore.signFile(entry.file, key, {
+              contentType: entry.contentType,
+              timestamp: entry.timestamp,
+              mimeType: entry.mimeType,
+              validUntil: entry.validUntil,
+              existingEnvelope,
+              expectedSigners: options?.expectedSigners?.map((signer) =>
+                this._asExpectedSignerV3(signer),
+              ),
+              algorithms: options?.algorithms,
+              hashAlgorithm: options?.hashAlgorithm,
+              policy: options?.policy as EnvelopePolicyOptionsV3 | undefined,
             });
           }
           const hash = signatureHashMetadata(result.signature);
