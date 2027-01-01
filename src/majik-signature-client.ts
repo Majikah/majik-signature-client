@@ -511,10 +511,11 @@ export interface MjksMapVerifyResult {
 
 /** Structured verification summary for V3 authenticated manifests. */
 export interface MjksMapVerifyResultV3 {
-  results: BatchMapVerificationV3["results"];
+  results: BatchMapVerificationV3["files"];
   summary: BatchVerifySummaryV3;
   missingFromBatch: string[];
   trustedKeys: boolean;
+  verification: BatchMapVerificationV3;
 }
 
 /** Structured verification summary for algorithm-agile V2 manifests. */
@@ -6289,37 +6290,106 @@ export class MajikSignatureClient extends MajikKeyClient<
    * Verify streamed files against a V2 MJKSMAP. Trusted signer keys are
    * required unless allowEmbeddedSigners is explicitly enabled.
    */
+  /**
+   * Verify streamed files against a V1, V2, or authenticated V3 manifest.
+   * The manifest schema is detected before selecting the matching verifier.
+   */
   async verifyMjksMapStream(
     mapInput: MjksMapInput,
-    files: StreamingBatchVerifyInput[],
-    options?: MjksMapStreamingVerifyOptionsV2 | MjksMapStreamingVerifyOptions,
+    files: Array<StreamingBatchVerifyInput | StreamingBatchVerifyInputV2 | StreamingBatchVerifyInputV3>,
+    options?: MjksMapStreamingVerifyOptionsV2 | MjksMapStreamingVerifyOptionsV3 | MjksMapStreamingVerifyOptions,
     source: HistorySource = HistorySources.SYSTEM,
-  ): Promise<MjksMapVerifyResultV2 | MjksMapVerifyResult> {
-    validateStreamingBatchInputs(files, "verifyMjksMapStream");
+  ): Promise<MjksMapVerifyResultV3 | MjksMapVerifyResultV2 | MjksMapVerifyResult> {
+    validateStreamingBatchInputs(files as StreamingBatchVerifyInput[], "verifyMjksMapStream");
     validateStreamingMaxBytes(options?.streaming?.maxBytes, "verifyMjksMapStream");
+    const protocolVersion = options?.protocolVersion ?? await detectMjksMapProtocol(mapInput);
+    if (protocolVersion !== await detectMjksMapProtocol(mapInput)) {
+      throw new TypeError("Requested MJKSMAP protocol version does not match the artifact schema");
+    }
 
-    if (options?.protocolVersion === 1) {
+    if (protocolVersion === 3) {
+      try {
+        const map = mapInput instanceof MajikSignatureMapV3
+          ? mapInput
+          : mapInput instanceof Blob || mapInput instanceof Uint8Array
+            ? await MajikSignatureMapV3.fromMJKSMAP(mapInput)
+            : await MajikSignatureMapV3.fromJSON(mapInput as MjksMapV3JSON);
+        const v3Options = options as MjksMapStreamingVerifyOptionsV3 | undefined;
+        const expectedSigners: ExpectedSignerV3[] = [...(v3Options?.expectedSigners ?? [])];
+        if (v3Options?.key) {
+          expectedSigners.push(MajikSignatureCore.expectedSignerFromKey(v3Options.key));
+        } else if (v3Options?.contactId) {
+          expectedSigners.push(...this.buildExpectedSigners([{ contactId: v3Options.contactId }]));
+        } else if (v3Options?.address) {
+          const key = await this._keys.getByAddress(v3Options.address);
+          if (!key) throw new Error("No local signing key matches the supplied address");
+          expectedSigners.push(MajikSignatureCore.expectedSignerFromKey(key));
+        }
+
+        const verification = await MajikSignatureCore.verifyFilesFromMjksMapStream(
+          map,
+          files as StreamingBatchVerifyInputV3[],
+          {
+            expectedSigners: expectedSigners.length ? expectedSigners : undefined,
+            expectedSignerId: v3Options?.expectedSignerId,
+            requireAllPresent: v3Options?.requireAllPresent,
+            expectedSealer: v3Options?.expectedSealer,
+            expectedTsa: v3Options?.expectedTsa,
+            trustProvider: v3Options?.trustProvider,
+            requireTrustedTimestamps: v3Options?.requireTrustedTimestamps,
+            maxTimestampAgeMs: v3Options?.maxTimestampAgeMs,
+            maxTimestampFutureSkewMs: v3Options?.maxTimestampFutureSkewMs,
+            algorithmPolicyProvider: v3Options?.algorithmPolicyProvider,
+            requireTrustedSigners: v3Options?.requireTrustedSigners,
+            requireTrustedSealer: v3Options?.requireTrustedSealer,
+            requiredSigners: v3Options?.requiredSigners,
+            quorum: v3Options?.quorum,
+            now: v3Options?.now,
+            ...(v3Options?.streaming ? { streaming: v3Options.streaming } : {}),
+            ...(v3Options?.onProgress
+              ? { onProgress: v3Options.onProgress as BatchStreamingOptionsV3["onProgress"] }
+              : {}),
+          } satisfies BatchStreamingVerifyOptionsV3,
+        );
+        const summary = MajikSignatureCore.summarizeBatchVerification(verification.files);
+        return {
+          results: verification.files,
+          summary,
+          missingFromBatch: [...verification.missing],
+          trustedKeys: expectedSigners.length > 0 || v3Options?.trustProvider !== undefined,
+          verification,
+        };
+      } catch (error) {
+        this._emit("error", error, { context: "verifyMjksMapStream" });
+        throw error;
+      }
+    }
+
+    if (protocolVersion === 1) {
       try {
         const map = mapInput instanceof MajikSignatureMap
           ? mapInput
-          : await MajikSignatureMap.from(mapInput as Blob | Uint8Array | MjksMapJSON);
+          : mapInput instanceof Blob || mapInput instanceof Uint8Array
+            ? await MajikSignatureMap.from(mapInput)
+            : await MajikSignatureMap.fromJSON(mapInput as MjksMapJSON);
         const publicKeys = await this._resolveSignerPublicKeys(options);
         if (!publicKeys) {
           throw new Error("V1 streaming MJKSMAP verification requires a trusted key/contact/address");
         }
+        const legacyFiles = files as StreamingBatchVerifyInput[];
         const results = await MajikSignature.verifyFilesFromMjksMapStream(
           map,
-          files,
+          legacyFiles,
           publicKeys,
           {
-            expectedSignerId: options.expectedSignerId,
-            now: options.now,
-            requireAllPresent: options.requireAllPresent,
-            streaming: options.streaming,
-            onProgress: options.onProgress,
+            expectedSignerId: options?.expectedSignerId,
+            now: options?.now,
+            requireAllPresent: options?.requireAllPresent,
+            streaming: options?.streaming,
+            onProgress: options?.onProgress,
           },
         );
-        const covered = new Set(files.map((file) => this._normalizeMapPath(file.path)));
+        const covered = new Set(legacyFiles.map((file) => this._normalizeMapPath(file.path)));
         for (const result of results) if (result.relocatedFrom) covered.add(this._normalizeMapPath(result.relocatedFrom));
         return {
           results,
@@ -6335,18 +6405,16 @@ export class MajikSignatureClient extends MajikKeyClient<
 
     try {
       const v2Options = options as MjksMapStreamingVerifyOptionsV2 | undefined;
-      const map = mapInput instanceof MajikSignatureMap
-        ? MajikSignatureMapV2.fromLegacyJSON(mapInput.toJSON())
-        : await MajikSignatureMapV2.from(
-            mapInput as MajikSignatureMapV2 | MjksMapV2JSON | MjksMapJSON | Blob | Uint8Array,
-          );
+      const map = mapInput instanceof MajikSignatureMapV2
+        ? mapInput
+        : mapInput instanceof Blob || mapInput instanceof Uint8Array
+          ? await MajikSignatureMapV2.fromMJKSMAP(mapInput)
+          : await MajikSignatureMapV2.fromJSON(mapInput as MjksMapV2JSON);
       const expectedSigners = await this._resolveV2BatchExpectedSigners(v2Options);
       if (expectedSigners.length === 0 && !v2Options?.allowEmbeddedSigners) {
-        throw new Error(
-          "V2 streaming MJKSMAP verification requires a trusted key or expected signer. Supply key, contactId, address, or expectedSigners.",
-        );
+        throw new Error("V2 streaming MJKSMAP verification requires a trusted key or expected signer. Supply key, contactId, address, or expectedSigners.");
       }
-      const results = await MajikSignatureCore.verifyFilesFromMjksMapStream(
+      const results = await MajikSignatureCore.verifyFilesFromMjksMapStreamV2(
         map,
         files as StreamingBatchVerifyInputV2[],
         {
@@ -6369,7 +6437,7 @@ export class MajikSignatureClient extends MajikKeyClient<
       }
       return {
         results,
-        summary: MajikSignatureCore.summarizeBatchVerification(results),
+        summary: MajikSignatureCore.summarizeBatchVerificationV2(results),
         missingFromBatch: map.entries.map((entry) => entry.path).filter((path) => !covered.has(path)),
         trustedKeys: expectedSigners.length > 0,
       };
