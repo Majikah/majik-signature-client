@@ -1,42 +1,64 @@
 /**
- * Protocol-aware signature record helpers for the client.
+ * Version-aware signature record helpers for the high-level client.
  *
- * Cryptographic parsing and verification remain in @majikah/majik-signature.
- * The core SDK owns schema validation and version dispatch; this module adds
- * client-facing input types and normalized metadata without losing V2 hashes.
+ * Parsing, schema validation, serialization, and verification are owned by
+ * `@majikah/majik-signature`. This module preserves protocol-specific types
+ * while exposing one client-facing V1/V2/V3 union.
  */
 import {
   MajikSignature as MajikSignatureCore,
   MajikSignatureRecordV1,
   MajikSignatureRecordV2,
+  MajikSignatureRecordV3,
 } from "@majikah/majik-signature";
 import type {
   MajikSignatureJSON,
   MajikSignatureV2JSON,
+  MajikSignatureV3JSON,
   SignatureInput,
   MajikHashJSON,
   HashAlgorithmId,
 } from "@majikah/majik-signature";
 
+/** Any parsed signature record supported by the client. */
 export type ClientSignatureRecord =
   | MajikSignatureRecordV1
-  | MajikSignatureRecordV2;
+  | MajikSignatureRecordV2
+  | MajikSignatureRecordV3;
 
+/** Accepted record inputs plus the client's Base64/raw-JSON string convenience. */
 export type ClientSignatureInput = SignatureInput | string;
 
+/** JSON wire contracts supported by the client. */
 export type ClientSignatureJSON =
   | MajikSignatureJSON
-  | MajikSignatureV2JSON;
+  | MajikSignatureV2JSON
+  | MajikSignatureV3JSON;
 
+/** Return whether a parsed record is a legacy V1 record. */
+export function isV1SignatureRecord(
+  value: ClientSignatureRecord,
+): value is MajikSignatureRecordV1 {
+  return value.version === 1;
+}
+
+/** Return whether a parsed record is a V2 record. */
 export function isV2SignatureRecord(
   value: ClientSignatureRecord,
 ): value is MajikSignatureRecordV2 {
   return value.version === 2;
 }
 
+/** Return whether a parsed record is a V3 record. */
+export function isV3SignatureRecord(
+  value: ClientSignatureRecord,
+): value is MajikSignatureRecordV3 {
+  return value.version === 3;
+}
+
 /**
- * Parse a record from a runtime instance, JSON object, JSON string, or the
- * Base64 transport string produced by record.serialize().
+ * Parse a record instance, JSON object, JSON string, or the Base64 transport
+ * string produced by `record.serialize()`.
  *
  * The declared schema version selects exactly one parser. Parser failures are
  * surfaced and are never retried against another protocol version.
@@ -46,13 +68,14 @@ export function parseSignatureRecord(
 ): ClientSignatureRecord {
   if (MajikSignatureRecordV1.isRecordInstance(input)) return input;
   if (MajikSignatureRecordV2.isRecordInstance(input)) return input;
+  if (MajikSignatureRecordV3.isRecordInstance(input)) return input;
 
   if (typeof input === "string") {
     const trimmed = input.trim();
     if (!trimmed) throw new TypeError("Signature input must not be empty");
 
-    // Retain the client's existing raw-JSON string convenience while
-    // delegating all schema validation and protocol dispatch to the core SDK.
+    // Preserve raw JSON string convenience while leaving version checks and
+    // schema validation to the core SDK's version-dispatching parser.
     if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
       return MajikSignatureCore.fromJSON(JSON.parse(trimmed) as unknown);
     }
@@ -63,21 +86,24 @@ export function parseSignatureRecord(
   return MajikSignatureCore.fromJSON(input);
 }
 
-/** Parse a CBOR-encoded V1 or V2 record through the core version dispatcher. */
+/** Parse CBOR and dispatch using the record's declared wire version. */
 export function parseSignatureRecordCBOR(
   input: Uint8Array | ArrayBuffer,
 ): ClientSignatureRecord {
   return MajikSignatureCore.fromCBOR(input);
 }
 
-/** Return the declared version of an already parsed V1 or V2 record. */
+/** Return the declared V1, V2, or V3 version of a record or JSON value. */
 export function getSignatureProtocolVersion(
   input: ClientSignatureRecord | ClientSignatureJSON,
-): 1 | 2 {
+): 1 | 2 | 3 {
   return MajikSignatureCore.getProtocolVersion(input);
 }
 
-/** Keep the legacy string digest field while adding an algorithm-tagged V2 hash. */
+/**
+ * Normalize the content digest without discarding the algorithm tag used by
+ * V2 and V3. V1 keeps its historical untagged string digest.
+ */
 export function signatureHashMetadata(signature: ClientSignatureRecord): {
   contentHash: string;
   contentHashAlgorithm?: HashAlgorithmId;
@@ -89,7 +115,7 @@ export function signatureHashMetadata(signature: ClientSignatureRecord): {
     digestEntry?: MajikHashJSON;
   };
 } {
-  if (isV2SignatureRecord(signature)) {
+  if (signature.version === 2 || signature.version === 3) {
     const hash = signature.contentHash.toJSON();
     return {
       contentHash: hash.hash,
@@ -103,6 +129,7 @@ export function signatureHashMetadata(signature: ClientSignatureRecord): {
       },
     };
   }
+
   return {
     contentHash: signature.contentHash,
     historyReference: signature.contentHash,
@@ -110,7 +137,7 @@ export function signatureHashMetadata(signature: ClientSignatureRecord): {
   };
 }
 
-/** Normalize one V2 digest reference back into its explicit algorithm/hash parts. */
+/** Normalize an algorithm-tagged digest history reference. */
 export function parseHashHistoryReference(
   reference: string,
 ): { algorithm: string; hash: string } | null {
@@ -122,10 +149,9 @@ export function parseHashHistoryReference(
   };
 }
 
-
 /**
- * Build backward-compatible history digest fields from a tagged V2 hash.
- * Legacy records keep the historical plain digest string.
+ * Build backwards-compatible history digest fields from a tagged V2/V3 hash.
+ * V1 records retain their historical plain digest string.
  */
 export function historyDigestMetadata(
   entry: MajikHashJSON | undefined,
