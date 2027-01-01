@@ -4033,12 +4033,70 @@ export class MajikSignatureClient extends MajikKeyClient<
    * @returns The result of the verify file all signatures operation (`Promise<VerifyResult[]>`).
    * @throws {Error} When validation fails, required local data is unavailable, or the underlying operation cannot be completed.
    */
+  /**
+   * Convert a V3 per-signer result into the client result shape without
+   * collapsing external trust into cryptographic validity.
+   */
+  private _mapV3SignerVerification(
+    entry: FileVerificationV3["results"][number],
+  ): VerifyResult {
+    const verification = entry.verification;
+    const digest = verification.contentHash;
+    return {
+      valid: verification.valid,
+      cryptographicallyValid: verification.valid,
+      trusted: entry.trusted,
+      signerId: verification.signerId ?? "",
+      contentHash: digest?.hash ?? "",
+      contentHashAlgorithm: digest?.alg as HashAlgorithmId | undefined,
+      contentHashEntry: digest,
+      algorithms: verification.algorithms,
+      keySource: entry.keySource,
+      timestamp: verification.timestamp,
+      contentType: verification.contentType,
+      expired: verification.expired,
+      reason: verification.reason,
+      timestampTrustSatisfied: entry.timestamp?.trusted,
+      signerLabel: verification.signerId
+        ? this.resolveSignerLabel(verification.signerId)
+        : undefined,
+    };
+  }
+
   async verifyFileAllSignatures(
     file: FileLike,
     options?: { mimeType?: string; now?: Date },
     source: HistorySource = HistorySources.SYSTEM,
   ): Promise<VerifyResult[]> {
     try {
+      const v3Envelope = await this.getV3Envelope(file, options);
+      if (v3Envelope) {
+        const aggregate = await this.verifyFile(file, { ...options, protocolVersion: 3 }, source);
+        const verification = aggregate.fileVerification as FileVerificationV3 | undefined;
+        const entries = verification?.results ?? [];
+        if (!entries.length) return [aggregate];
+        return entries.map((entry) => {
+          const digest = entry.verification.contentHash;
+          if (digest) {
+            const reference = `${digest.alg}:${digest.hash}`;
+            this._recordHistory(this.getActiveAccountKey()?.fingerprint, {
+              reference_id: reference,
+              historyType: HistoryTypes.VERIFY,
+              status: entry.verification.valid ? HistoryStatuses.SUCCESS : HistoryStatuses.FAILED,
+              source,
+              operation: {
+                ...historyDigestMetadata(digest, digest.hash),
+                detached: false,
+                sealed: !!v3Envelope.seal,
+                tsa: !!entry.timestamp,
+              },
+              valid: entry.verification.valid,
+            }).catch((err) => console.warn(err));
+          }
+          return this._mapV3SignerVerification(entry);
+        });
+      }
+
       const v2Envelope = await this.getV2Envelope(file, options);
       if (v2Envelope) {
         const aggregate = await this.verifyFile(file, options, source);
@@ -4166,18 +4224,32 @@ export class MajikSignatureClient extends MajikKeyClient<
    */
   async verifyFileDetachedAllSignatures(
     file: FileLike,
-    envelope: EnvelopeInput | EnvelopeInputV2,
+    envelope: EnvelopeInput | EnvelopeInputV2 | EnvelopeInputV3,
     source: HistorySource = HistorySources.SYSTEM,
     now?: Date,
   ): Promise<VerifyResult[]> {
     try {
+      const v3Envelope = await this._getV3DetachedEnvelope(envelope);
+      if (v3Envelope) {
+        const v3Result = await this.verifyFileDetached(
+          file,
+          v3Envelope,
+          { protocolVersion: 3, now },
+          source,
+        );
+        const verification = v3Result.fileVerification as FileVerificationV3 | undefined;
+        if (!verification?.results.length) return [v3Result];
+        return verification.results.map((entry) => this._mapV3SignerVerification(entry));
+      }
+
+      const v2Envelope = await this._getV2DetachedEnvelope(envelope);
       const v2Result = await this.verifyFileDetached(
         file,
-        envelope,
-        { protocolVersion: this._isV2EnvelopeInput(envelope) ? 2 : undefined, now },
+        v2Envelope ?? envelope,
+        { protocolVersion: v2Envelope ? 2 : 1, now },
         source,
       );
-      if (v2Result.fileVerification) {
+      if (v2Result.fileVerification && "versionChainIntegrity" in v2Result.fileVerification) {
         const entries = v2Result.fileVerification.results;
         if (!entries.length) return [v2Result];
         return entries.map((entry) => ({
