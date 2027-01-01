@@ -127,6 +127,8 @@ import type {
   StreamingBatchVerifyInputV3,
   BatchStreamingVerifyOptionsV3,
   BatchVerifySummaryV3,
+  TrustProvider,
+  SignatureAlgorithmPolicyProvider,
   MjksMapV2JSON,
   MjksMapV3JSON,
   MjksMapEntryV2,
@@ -2897,12 +2899,23 @@ export class MajikSignatureClient extends MajikKeyClient<
   async verifyFile(
     file: FileLike,
     options?: {
-      protocolVersion?: 1 | 2;
+      protocolVersion?: 1 | 2 | 3;
       contactId?: string;
       publicKeyBase64?: string;
       key?: MajikKey;
       expectedSignerId?: string;
-      expectedSigners?: readonly ExpectedSignerV2[];
+      expectedSigners?: readonly (ExpectedSignerV2 | ExpectedSignerV3)[];
+      trustProvider?: TrustProvider;
+      expectedSealer?: ExpectedSignerV3;
+      expectedTsa?: ExpectedSignerV3;
+      requireTrustedTimestamps?: boolean;
+      maxTimestampAgeMs?: number;
+      maxTimestampFutureSkewMs?: number;
+      algorithmPolicyProvider?: SignatureAlgorithmPolicyProvider;
+      requireTrustedSigners?: boolean;
+      requireTrustedSealer?: boolean;
+      requiredSigners?: readonly string[];
+      quorum?: { minimumSigners: number };
       allowEmbeddedSigners?: boolean;
       mimeType?: string;
       now?: Date;
@@ -2911,33 +2924,162 @@ export class MajikSignatureClient extends MajikKeyClient<
   ): Promise<VerifyResult & {
     handler?: string;
     mimeType?: string;
-    fileVerification?: FileVerificationV2;
+    fileVerification?: FileVerificationV2 | FileVerificationV3;
     keySource?: "caller" | "embedded";
   }> {
     try {
-      let publicKeys =
-        options?.contactId && !options?.key && options?.protocolVersion !== 1
+      const protocolVersion = options?.protocolVersion;
+      let publicKeys: MajikSignerPublicKeys | null =
+        options?.contactId && !options?.key && protocolVersion !== 1
           ? null
           : await this._resolveSignerPublicKeys(options);
-      const protocolVersion = options?.protocolVersion;
-      let v2ExtractionError: unknown;
 
-      if (protocolVersion !== 1) {
-        let v2Envelope: MajikSignatureEnvelopeV2 | null = null;
-        try {
-          const extracted = await MajikSignatureCore.extractEnvelope(file, {
+      // The core V3 extractor identifies V3 envelopes without attempting
+      // V2 verification. Once a V3 envelope is found, every verification
+      // outcome (including trust/policy failure) is final for that artifact.
+      if (protocolVersion !== 1 && protocolVersion !== 2) {
+        const extractedV3 = await MajikSignatureCore.extractEnvelope(file, {
+          mimeType: options?.mimeType,
+        });
+        const v3Envelope = extractedV3.envelope;
+        if (v3Envelope) {
+          const signers = new Map<string, ExpectedSignerV3>(
+            (options?.expectedSigners ?? []).map((signer) => [
+              signer.signerId,
+              signer as ExpectedSignerV3,
+            ]),
+          );
+
+          if (options?.key) {
+            const signer = MajikSignatureCore.expectedSignerFromKey(options.key);
+            signers.set(signer.signerId, signer);
+          } else if (options?.contactId) {
+            const ownKey = this._keys.get(options.contactId);
+            const contact = this._contacts.getContact(options.contactId);
+            if (!ownKey?.hasSigningKeys && !contact) {
+              throw new Error(`No contact found for id "${options.contactId}"`);
+            }
+            const signerId = ownKey?.fingerprint ?? contact!.fingerprint;
+            const signature = v3Envelope.signatures.find(
+              (entry) => entry.signerId === (options.expectedSignerId ?? signerId),
+            );
+            if (!signature) {
+              throw new Error(`V3 envelope has no signature for trusted contact "${signerId}"`);
+            }
+            const algorithms = signature.toJSON().signatures.map((entry) => entry.alg);
+            const signer = ownKey?.hasSigningKeys
+              ? MajikSignatureCore.expectedSignerFromKey(ownKey, algorithms)
+              : contact!.toExpectedSignerV2(algorithms);
+            signers.set(signer.signerId, signer);
+          } else if (publicKeys) {
+            const signer = this._legacyPublicKeysToExpectedSigner(publicKeys);
+            signers.set(signer.signerId, signer as ExpectedSignerV3);
+          }
+
+          const trustedSigners = [...signers.values()];
+          const fileVerification: FileVerificationV3 = await MajikSignatureCore.verifyFile(file, {
+            expectedSigners: trustedSigners.length ? trustedSigners : undefined,
+            expectedSealer: options?.expectedSealer,
+            expectedTsa: options?.expectedTsa,
+            trustProvider: options?.trustProvider,
+            requireTrustedTimestamps: options?.requireTrustedTimestamps,
+            maxTimestampAgeMs: options?.maxTimestampAgeMs,
+            maxTimestampFutureSkewMs: options?.maxTimestampFutureSkewMs,
+            algorithmPolicyProvider: options?.algorithmPolicyProvider,
+            requireTrustedSigners: options?.requireTrustedSigners,
+            requireTrustedSealer: options?.requireTrustedSealer,
+            requiredSigners: options?.requiredSigners,
+            quorum: options?.quorum,
+            now: options?.now,
             mimeType: options?.mimeType,
           });
-          v2Envelope = this._hasV2PayloadSignature(extracted.envelope)
-            ? extracted.envelope
-            : null;
-        } catch (error) {
-          v2ExtractionError = error;
+
+          const selected = options?.expectedSignerId
+            ? fileVerification.results.find(
+                (entry) => entry.verification.signerId === options.expectedSignerId,
+              )
+            : fileVerification.results[0];
+          const firstSignature = v3Envelope.signatures.find(
+            (entry) => !options?.expectedSignerId || entry.signerId === options.expectedSignerId,
+          ) ?? v3Envelope.signatures[0];
+          const signerMatched = !options?.expectedSignerId || selected !== undefined;
+          const digest = firstSignature?.contentHash.toJSON();
+          const result: VerifyResult & {
+            handler?: string;
+            mimeType?: string;
+            fileVerification: FileVerificationV3;
+            keySource?: "caller" | "embedded";
+          } = {
+            valid: fileVerification.valid && signerMatched,
+            cryptographicallyValid: fileVerification.cryptographicallyValid,
+            trusted: fileVerification.trusted,
+            contentVerified: fileVerification.contentVerified,
+            verificationMode: fileVerification.verificationMode,
+            policyIntegrity: fileVerification.policyIntegrity,
+            policyEvaluation: fileVerification.policyEvaluation,
+            sealIntegrity: fileVerification.sealIntegrity,
+            signerVerifications: fileVerification.results,
+            timestampTrustSatisfied: fileVerification.timestampTrustSatisfied,
+            timestampCount: fileVerification.timestampCount,
+            trustedTimestampCount: fileVerification.trustedTimestampCount,
+            signerId: selected?.verification.signerId ?? firstSignature?.signerId ?? "",
+            contentHash: digest?.hash ?? "",
+            contentHashAlgorithm: digest?.alg,
+            contentHashEntry: digest,
+            algorithms: selected?.verification.algorithms ?? firstSignature?.toJSON().signatures.map((entry) => entry.alg),
+            timestamp: selected?.verification.timestamp ?? firstSignature?.timestamp ?? new Date().toISOString(),
+            contentType: selected?.verification.contentType,
+            reason: !signerMatched
+              ? `No V3 signature was found for expected signer ${options?.expectedSignerId}`
+              : fileVerification.reason ?? selected?.verification.reason,
+            handler: fileVerification.handler,
+            mimeType: fileVerification.mimeType,
+            keySource: selected?.keySource,
+            fileVerification,
+            signerLabel: (selected?.verification.signerId ?? firstSignature?.signerId)
+              ? this.resolveSignerLabel(selected?.verification.signerId ?? firstSignature!.signerId)
+              : undefined,
+          };
+
+          if (digest) {
+            const historyReference = `${digest.alg}:${digest.hash}`;
+            this._recordHistory(this.getActiveAccountKey()?.fingerprint, {
+              reference_id: historyReference,
+              historyType: HistoryTypes.VERIFY,
+              status: result.valid ? HistoryStatuses.SUCCESS : HistoryStatuses.FAILED,
+              source,
+              operation: {
+                ...historyDigestMetadata(digest, digest.hash),
+                detached: false,
+                sealed: !!v3Envelope.seal,
+                tsa: fileVerification.timestampCount > 0,
+              },
+              valid: result.valid,
+            }).catch((err) => console.warn(err));
+          }
+          return result;
         }
+        if (protocolVersion === 3) {
+          throw new Error("No V3 signature envelope was found in the supplied file");
+        }
+      }
+
+      // The V2 extractor is deliberately explicit. A V2 parsing error is
+      // surfaced and is not reinterpreted as a V1 or V3 verification attempt.
+      if (protocolVersion !== 1) {
+        const extractedV2 = await MajikSignatureCore.extractEnvelopeV2(file, {
+          mimeType: options?.mimeType,
+        });
+        const v2Envelope = this._hasV2PayloadSignature(extractedV2.envelope)
+          ? extractedV2.envelope
+          : null;
 
         if (v2Envelope) {
-          const expectedSigners = new Map(
-            (options?.expectedSigners ?? []).map((signer) => [signer.signerId, signer]),
+          const expectedSigners = new Map<string, ExpectedSignerV2>(
+            (options?.expectedSigners ?? []).map((signer) => [
+              signer.signerId,
+              signer as ExpectedSignerV2,
+            ]),
           );
           if (options?.key) {
             const signer = MajikSignatureCore.expectedSignerFromKeyV2(options.key);
@@ -2950,12 +3092,10 @@ export class MajikSignatureClient extends MajikKeyClient<
             }
             const contactSignerId = ownKey?.fingerprint ?? contact!.fingerprint;
             const contactSignature = v2Envelope.signatures.find(
-              (entry) => entry.signerId === (options?.expectedSignerId ?? contactSignerId),
+              (entry) => entry.signerId === (options.expectedSignerId ?? contactSignerId),
             );
             if (!contactSignature) {
-              throw new Error(
-                `V2 envelope has no signature for trusted contact "${contactSignerId}"`,
-              );
+              throw new Error(`V2 envelope has no signature for trusted contact "${contactSignerId}"`);
             }
             const signer = ownKey?.hasSigningKeys
               ? MajikSignatureCore.expectedSignerFromKeyV2(ownKey, contactSignature.algorithms)
@@ -2965,8 +3105,9 @@ export class MajikSignatureClient extends MajikKeyClient<
             const signer = this._legacyPublicKeysToExpectedSigner(publicKeys);
             expectedSigners.set(signer.signerId, signer);
           }
+
           const trustedSigners = [...expectedSigners.values()];
-          const fileVerification = await MajikSignatureCore.verifyFile(file, {
+          const fileVerification: FileVerificationV2 = await MajikSignatureCore.verifyFileV2(file, {
             expectedSigners: trustedSigners.length ? trustedSigners : undefined,
             allowEmbeddedSigners:
               options?.allowEmbeddedSigners ??
@@ -2974,17 +3115,15 @@ export class MajikSignatureClient extends MajikKeyClient<
             mimeType: options?.mimeType,
             now: options?.now,
           });
+
           const selected = options?.expectedSignerId
-            ? fileVerification.results.find(
-                (entry) => entry.signerId === options.expectedSignerId,
-              )
+            ? fileVerification.results.find((entry) => entry.signerId === options.expectedSignerId)
             : fileVerification.results[0];
           const firstSignature = fileVerification.envelope?.signatures.find(
             (entry) => !options?.expectedSignerId || entry.signerId === options.expectedSignerId,
           ) ?? fileVerification.envelope?.signatures[0];
           const digest = selected?.contentHash ?? firstSignature?.contentHash.toJSON();
-          const signerMatched =
-            !options?.expectedSignerId || selected !== undefined;
+          const signerMatched = !options?.expectedSignerId || selected !== undefined;
           const result: VerifyResult & {
             handler?: string;
             mimeType?: string;
@@ -3006,8 +3145,8 @@ export class MajikSignatureClient extends MajikKeyClient<
             reason: !signerMatched
               ? `No V2 signature was found for expected signer ${options?.expectedSignerId}`
               : options?.expectedSignerId
-              ? selected?.reason
-              : fileVerification.reason ?? selected?.reason,
+                ? selected?.reason
+                : fileVerification.reason ?? selected?.reason,
             handler: fileVerification.handler,
             mimeType: fileVerification.mimeType,
             keySource: selected?.keySource,
@@ -3025,10 +3164,9 @@ export class MajikSignatureClient extends MajikKeyClient<
               status: result.valid ? HistoryStatuses.SUCCESS : HistoryStatuses.FAILED,
               source,
               operation: {
-                ...historyDigestMetadata(digest, digest?.hash ?? ""),
+                ...historyDigestMetadata(digest, digest.hash),
                 detached: false,
-                sealed: fileVerification.sealIntegrity.valid === false ||
-                  !!fileVerification.envelope?.isSealed,
+                sealed: fileVerification.sealIntegrity.valid === false || !!fileVerification.envelope?.isSealed,
                 tsa: !!fileVerification.envelope?.signatures.some((entry) => entry.hasTSA),
               },
               valid: result.valid,
@@ -3036,30 +3174,18 @@ export class MajikSignatureClient extends MajikKeyClient<
           }
           return result;
         }
-      }
-
-      // Explicit V1 path or a file whose V1 envelope parser confirms the
-      // legacy schema. A failed V2 cryptographic verification is never retried.
-      let extractedV1: MajikSignature[];
-      try {
-        extractedV1 = await MajikSignature.extractFrom(file, {
-          mimeType: options?.mimeType,
-        });
-      } catch (legacyError) {
-        if (options?.protocolVersion === 2) {
-          throw v2ExtractionError ?? legacyError;
+        if (protocolVersion === 2) {
+          throw new Error("No V2 signature envelope was found in the supplied file");
         }
-        if (v2ExtractionError) throw v2ExtractionError;
-        throw legacyError;
       }
 
-      if (options?.protocolVersion === 2) {
-        throw new Error("No V2 signature envelope was found in the supplied file");
-      }
       if (!publicKeys && options?.contactId) {
         publicKeys = await this._resolveSignerPublicKeys(options);
       }
 
+      const extractedV1 = await MajikSignature.extractFrom(file, {
+        mimeType: options?.mimeType,
+      });
       let result: VerifyResult;
       if (!extractedV1.length) {
         result = {
@@ -3071,8 +3197,7 @@ export class MajikSignatureClient extends MajikKeyClient<
         };
       } else {
         const targetSig = options?.expectedSignerId
-          ? (extractedV1.find((entry) => entry.signerId === options.expectedSignerId) ??
-            extractedV1[0])
+          ? extractedV1.find((entry) => entry.signerId === options.expectedSignerId) ?? extractedV1[0]
           : extractedV1[0];
         const results = await MajikSignature.verifyFile(file, publicKeys ?? targetSig.extractPublicKeys(), {
           expectedSignerId: options?.expectedSignerId ?? targetSig.signerId,
@@ -3111,11 +3236,6 @@ export class MajikSignatureClient extends MajikKeyClient<
     }
   }
 
-  /**
-   * Verify a detached V1 or V2 envelope against the supplied file. V2 results
-   * retain their full policy, revision-chain, seal, key-source, and per-signer
-   * details on the returned fileVerification property.
-   */
   async verifyFileDetached(
     file: FileLike,
     envelope: EnvelopeInput | EnvelopeInputV2,
