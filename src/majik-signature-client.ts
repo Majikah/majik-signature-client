@@ -5516,29 +5516,45 @@ export class MajikSignatureClient extends MajikKeyClient<
    * Read a V1 or V2 MJKSMAP. New workflows normalize to V2 by default;
    * choose protocolVersion: 1 only when an application needs the legacy model.
    */
+  /**
+   * Parse an MJKSMAP without changing its declared schema. Container decoding
+   * inspects the logical schema version before selecting the core parser.
+   */
   async readMjksMap(
     input: MjksMapInput,
     options?: { protocolVersion?: MjksMapProtocolVersion },
-  ): Promise<MajikSignatureMap | MajikSignatureMapV2> {
-    if (options?.protocolVersion === 1) {
-      if (input instanceof MajikSignatureMap) return input;
-      if (input instanceof MajikSignatureMapV2) {
-        throw new TypeError("A V2 MJKSMAP cannot be projected to the legacy V1 map model");
-      }
-      return MajikSignatureMap.from(input as Blob | Uint8Array | MjksMapJSON);
+  ): Promise<MajikSignatureMap | MajikSignatureMapV2 | MajikSignatureMapV3> {
+    const detected = await detectMjksMapProtocol(input);
+    const requested = options?.protocolVersion;
+    if (requested !== undefined && requested !== detected) {
+      throw new TypeError(`Requested MJKSMAP V${requested}, but the artifact declares V${detected}`);
     }
-    if (input instanceof MajikSignatureMap) {
-      return MajikSignatureMapV2.fromLegacyJSON(input.toJSON());
+
+    if (detected === 3) {
+      if (input instanceof MajikSignatureMapV3) return input;
+      return input instanceof Blob || input instanceof Uint8Array
+        ? MajikSignatureMapV3.fromMJKSMAP(input)
+        : MajikSignatureMapV3.fromJSON(input as MjksMapV3JSON);
     }
-    return MajikSignatureMapV2.from(
-      input as MajikSignatureMapV2 | MjksMapV2JSON | MjksMapJSON | Blob | Uint8Array,
-    );
+    if (detected === 2) {
+      if (input instanceof MajikSignatureMapV2) return input;
+      return input instanceof Blob || input instanceof Uint8Array
+        ? MajikSignatureMapV2.fromMJKSMAP(input)
+        : MajikSignatureMapV2.fromJSON(input as MjksMapV2JSON);
+    }
+    if (input instanceof MajikSignatureMap) return input;
+    return input instanceof Blob || input instanceof Uint8Array
+      ? MajikSignatureMap.from(input as Blob | Uint8Array)
+      : MajikSignatureMap.fromJSON(input as MjksMapJSON);
   }
 
-  /** Check whether bytes contain a supported legacy V1 or current V2 map container. */
+  /** Check whether bytes contain a structurally valid V1, V2, or V3 map. */
   async isMjksMap(input: Blob | Uint8Array): Promise<boolean> {
     try {
-      await MajikSignatureMapV2.fromMJKSMAP(input);
+      const version = await detectMjksMapProtocol(input);
+      if (version === 3) await MajikSignatureMapV3.fromMJKSMAP(input);
+      else if (version === 2) await MajikSignatureMapV2.fromMJKSMAP(input);
+      else await MajikSignatureMap.from(input);
       return true;
     } catch {
       return false;
@@ -5546,55 +5562,70 @@ export class MajikSignatureClient extends MajikKeyClient<
   }
 
   /**
-   * Describe a map without verifying nested signatures. V2/schema-v1 inputs
-   * are normalized to the V2 model by default; protocolVersion: 1 keeps the
-   * original V1 inspection shape.
+   * Describe a map without verifying signatures. The artifact's schema is
+   * preserved; no V1/V2 manifest is upgraded to another version.
    */
   async describeMjksMap(
     input: MjksMapInput,
     options?: { protocolVersion?: MjksMapProtocolVersion },
   ) {
-    if (options?.protocolVersion === 1) {
-      const map = input instanceof MajikSignatureMap
-        ? input
-        : await MajikSignatureMap.from(input as Blob | Uint8Array | MjksMapJSON);
+    const map = await this.readMjksMap(input, options);
+    if (map instanceof MajikSignatureMap) {
       return {
         version: 1 as const,
         createdAt: map.createdAt,
         size: map.size,
-        files: map.getAllEnvelopes().map(({ path, envelope }) => ({
-          path,
-          entry: map.getEntry(path)!,
-          info: envelope.getEnvelopeInfo(),
+        files: map.entries.map((entry) => ({
+          path: entry.path,
+          entry,
+          info: MajikSignatureEnvelope.fromJSON(entry.envelope).getEnvelopeInfo(),
         })),
       };
     }
-    const map = input instanceof MajikSignatureMap
-      ? MajikSignatureMapV2.fromLegacyJSON(input.toJSON())
-      : await MajikSignatureMapV2.from(
-          input as MajikSignatureMapV2 | MjksMapV2JSON | MjksMapJSON | Blob | Uint8Array,
-        );
+    if (map instanceof MajikSignatureMapV2) {
+      return {
+        version: 2 as const,
+        createdAt: map.createdAt,
+        size: map.size,
+        hash: map.hash,
+        files: map.entries.map((entry) => {
+          const envelope = MajikSignatureEnvelopeV2.fromJSON(entry.envelope);
+          return {
+            path: entry.path,
+            entry,
+            info: {
+              isMultiSig:
+                envelope.policy?.signers.mode === "allowlist" ||
+                envelope.signatures.length > 1,
+              hasMultipleSignatories: envelope.signatures.length > 1,
+              isSealed: envelope.isSealed,
+              signatureCount: envelope.signatures.length,
+              issuerSignerId: envelope.policy?.issuerSignerId,
+              policyIntegrity: envelope.verifyPolicyIntegrity(),
+              versionChainIntegrity: envelope.verifyVersionChainIntegrity(),
+              sealIntegrity: envelope.isSealed ? envelope.verifySeal() : null,
+            },
+          };
+        }),
+      };
+    }
     return {
-      version: 2 as const,
+      version: 3 as const,
       createdAt: map.createdAt,
       size: map.size,
-      hash: map.hash,
+      rootHash: map.rootHash,
+      rootEnvelope: map.rootEnvelope.getEnvelopeInfo(),
       files: map.entries.map((entry) => {
-        const envelope = MajikSignatureEnvelopeV2.fromJSON(entry.envelope);
+        const envelope = MajikSignatureEnvelopeV3.fromJSON(entry.envelope);
         return {
           path: entry.path,
           entry,
           info: {
-            isMultiSig:
-              envelope.policy?.signers.mode === "allowlist" ||
-              envelope.signatures.length > 1,
+            isMultiSig: envelope.signatures.length > 1,
             hasMultipleSignatories: envelope.signatures.length > 1,
             isSealed: envelope.isSealed,
             signatureCount: envelope.signatures.length,
-            issuerSignerId: envelope.policy?.issuerSignerId,
-            policyIntegrity: envelope.verifyPolicyIntegrity(),
-            versionChainIntegrity: envelope.verifyVersionChainIntegrity(),
-            sealIntegrity: envelope.isSealed ? envelope.verifySeal() : null,
+            issuerSignerId: envelope.policy.issuerSignerId,
           },
         };
       }),
