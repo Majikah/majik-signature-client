@@ -170,35 +170,38 @@ V3 file envelopes authenticate signer and algorithm policy commitments, signer t
 
 ### V3 TSA and SignRoom
 
-The client wraps V3 request-bound TSA issuance, attachment, and verification:
+The unsuffixed TSA methods use V3 request-bound tokens:
 
-- `signTSA()` issues a request-bound V3 token using a local TSA signing account.
-- `attachTSA()` and `verifyTSA()` support V3 token attachment and trust verification. Use `signTSAV2()` and `verifyTSAV2()` for V2.
+- `signTSA()` issues a V3 token using a local TSA signing account.
+- `attachTSA()` and `verifyTSA()` handle V3 token attachment and trust verification.
+- `signTSAV2()` / `verifyTSAV2()` preserve V2 timestamp compatibility.
+- `signTSAV1()` / `verifyTSAV1()` preserve historical V1 timestamp issuance and verification.
 
-V3 SignRoom support is available through `signSessionFile()`, `signSessionFileEmbedded()`, `verifySessionFile()`, and `verifySessionFileEmbedded()`. Explicit V2 compatibility methods are `signSessionFileV2()` and `verifySessionFileV2()`. Verification requires caller-supplied session contexts and trusted participant keys.
+V3 SignRoom support is available through `signSessionFile()`, `signSessionFileEmbedded()`, `verifySessionFile()`, and `verifySessionFileEmbedded()`. V2 compatibility uses `signSessionFileV2()` and `verifySessionFileV2()`. The legacy V1 SignRoom API is detached-only and is available through `signSessionFileV1()` and `verifySessionFileV1()`. Verification requires caller-supplied authoritative session contexts and trusted participant keys; this client does not issue or consume one-time session challenges.
 
 Experimental image-stamp inspection uses the SDK's `@majikah/majik-signature/experimental/stamp` export. The client's encrypted reusable stamp manager remains a separate ML-KEM-backed storage feature.
 
 ## V1 compatibility
 
-The client continues to parse, serialize, and verify V1 signature records. V1 writing is opt-in:
+The client continues to parse, serialize, and verify V1 signature records. V1/V2 writing remains opt-in. For direct, version-pinned creation, use the explicit helpers rather than repeatedly passing a protocol number:
 
 ```typescript
-const legacySignature = await client.signContent("Legacy payload", {
-  protocolVersion: 1,
-});
+const legacyV1 = await client.signContentV1("Legacy V1 payload");
+const legacyV2 = await client.signContentV2("Legacy V2 payload");
 
-const trustedLegacyKeys =
-  MajikSignatureClient.expectedSignerV1FromKey(trustedMajikKey);
+const v1Json = await client.signToJSONV1("Legacy V1 JSON");
+const v2Serialized = await client.signAndSerializeV2("Legacy V2 transport");
 
-const result = await client.verify(
-  "Legacy payload",
-  legacySignature,
-  trustedLegacyKeys,
-);
+const v1File = await client.signFileV1(file);
+const v2Detached = await client.signFileDetachedV2(file);
+
+const v1Map = await client.signBatchDetachedV1(batchFiles);
+const v2Stream = await client.signBatchDetachedStreamV2(streamInputs);
 ```
 
-The default `expectedSignerFromKey()` returns a V3 algorithm-indexed key descriptor. Use `expectedSignerV2FromKey()` or `expectedSignerV1FromKey()` only for the corresponding historical protocol.
+Equivalent explicit methods are available for V1/V2 raw signing (`signV1()`, `signV2()`), content records, embedded and detached files, sealing, per-file fan-out batches, detached MJKSMAP/sidecar batches, and streaming batches. V1 SignRoom and TSA compatibility use `signSessionFileV1()` / `verifySessionFileV1()` and `signTSAV1()` / `verifyTSAV1()`; V2 SignRoom and TSA compatibility remain separately named V2 methods.
+
+These helpers pin their protocol internally and do not allow an option to override the requested version. The unsuffixed methods remain V3-first. The default `expectedSignerFromKey()` returns a V3 algorithm-indexed key descriptor. Use `expectedSignerV2FromKey()` or `expectedSignerV1FromKey()` only for the corresponding historical protocol.
 
 For record-level operations that do not require the original content bytes, the core facade exposes version-aware `verifyCommitment()` and `verifyDigest()`. These require independently trusted signer keys (and an independently established digest for digest-only verification); an embedded key alone proves self-consistency, not identity.
 
@@ -211,7 +214,7 @@ V1/V2 envelope, map, and legacy ordering helpers remain available for existing d
 - `readMjksMap()` returns the declared V1/V2/V3 model and does not normalize historical manifests.
 - Use `protocolVersion: 1` or `2` to intentionally create legacy batch output.
 
-V3 signing-order verification uses signed attestations through `verifySigningOrder()`. Legacy V1/V2 order checks remain available through their compatibility APIs.
+V3 signing-order verification is delegated through `verifySigningOrder()` and must use an authenticated V3 attestation; array order is not proof. The current core SDK 3.0.0 capability exposes verification but does not yet publicly export the V3 order constructor/parser, so applications need an order instance supplied by a separately available trusted core integration. Legacy V1/V2 order checks remain available through their compatibility APIs.
 
 The client-level `batchSignFiles()` helper fans out independent embedded file-signing calls and defaults to V3. It is not a replacement for the core SDK's MJKSMAP batch protocol.
 
