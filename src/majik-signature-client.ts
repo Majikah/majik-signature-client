@@ -36,6 +36,7 @@ import {
   MajikSignatureSessionV2,
   MajikHash,
   knownSignatureAlgorithms,
+  DEFAULT_SIGNATURE_ALGORITHMS,
   normalizeToBytes,
 } from "@majikah/majik-signature";
 
@@ -2809,11 +2810,18 @@ export class MajikSignatureClient extends MajikKeyClient<
   ): Promise<VerifyResult> {
     try {
       const parsed = parseSignatureRecord(signature);
+      if (options?.key && isV3SignatureRecord(parsed)) {
+        return this.verify(content, parsed, MajikSignatureCore.expectedSignerFromKeyV2(options.key), source, options.now);
+      }
       if (options?.key && isV2SignatureRecord(parsed)) {
-        const trustedSigner = MajikSignatureCore.expectedSignerFromKey(
-          options.key,
-        );
+        const trustedSigner = MajikSignatureCore.expectedSignerFromKeyV2(options.key);
         return this.verify(content, parsed, trustedSigner, source, options.now);
+      }
+      if (options?.contactId && isV3SignatureRecord(parsed)) {
+        const contact = this._contacts.getContact(options.contactId);
+        if (!contact) throw new Error(`No contact found for id "${options.contactId}"`);
+        const algorithms = [...new Set(parsed.signatures.map((entry) => entry.alg))];
+        return this.verify(content, parsed, contact.toExpectedSignerV2(algorithms), source, options.now);
       }
       if (options?.contactId && isV2SignatureRecord(parsed)) {
         const contact = this._contacts.getContact(options.contactId);
@@ -2898,7 +2906,7 @@ export class MajikSignatureClient extends MajikKeyClient<
             (options?.expectedSigners ?? []).map((signer) => [signer.signerId, signer]),
           );
           if (options?.key) {
-            const signer = MajikSignatureCore.expectedSignerFromKey(options.key);
+            const signer = MajikSignatureCore.expectedSignerFromKeyV2(options.key);
             expectedSigners.set(signer.signerId, signer);
           } else if (options?.contactId) {
             const ownKey = this._keys.get(options.contactId);
@@ -2916,7 +2924,7 @@ export class MajikSignatureClient extends MajikKeyClient<
               );
             }
             const signer = ownKey?.hasSigningKeys
-              ? MajikSignatureCore.expectedSignerFromKey(ownKey, contactSignature.algorithms)
+              ? MajikSignatureCore.expectedSignerFromKeyV2(ownKey, contactSignature.algorithms)
               : this._expectedSignerV2FromContact(contact!, contactSignature.algorithms);
             expectedSigners.set(signer.signerId, signer);
           } else if (publicKeys) {
@@ -3133,7 +3141,7 @@ export class MajikSignatureClient extends MajikKeyClient<
           (options?.expectedSigners ?? []).map((signer) => [signer.signerId, signer]),
         );
         if (options?.key) {
-          const signer = MajikSignatureCore.expectedSignerFromKey(options.key);
+          const signer = MajikSignatureCore.expectedSignerFromKeyV2(options.key);
           expectedSigners.set(signer.signerId, signer);
         } else if (options?.contactId) {
           const ownKey = this._keys.get(options.contactId);
@@ -3151,7 +3159,7 @@ export class MajikSignatureClient extends MajikKeyClient<
             );
           }
           const signer = ownKey?.hasSigningKeys
-            ? MajikSignatureCore.expectedSignerFromKey(ownKey, contactSignature.algorithms)
+            ? MajikSignatureCore.expectedSignerFromKeyV2(ownKey, contactSignature.algorithms)
             : this._expectedSignerV2FromContact(contact!, contactSignature.algorithms);
           expectedSigners.set(signer.signerId, signer);
         } else if (publicKeys) {
@@ -4164,7 +4172,7 @@ export class MajikSignatureClient extends MajikKeyClient<
     options?: { mimeType?: string },
   ): Promise<MajikSignatureEnvelopeV2 | null> {
     try {
-      const extracted = await MajikSignatureCore.extractEnvelope(file, options);
+      const extracted = await MajikSignatureCore.extractEnvelopeV2(file, options);
       return this._hasV2PayloadSignature(extracted.envelope)
         ? extracted.envelope
         : null;
@@ -4241,8 +4249,16 @@ export class MajikSignatureClient extends MajikKeyClient<
   static expectedSignerFromKey(
     key: MajikKey,
     algorithms?: readonly KeyId[],
+  ): ExpectedSignerV3 {
+    return MajikSignatureCore.expectedSignerFromKeyV2(key, algorithms);
+  }
+
+  /** Build a V2 algorithm-indexed signer descriptor for legacy V2 workflows. */
+  static expectedSignerV2FromKey(
+    key: MajikKey,
+    algorithms?: readonly KeyId[],
   ): ExpectedSignerV2 {
-    return MajikSignatureCore.expectedSignerFromKey(key, algorithms);
+    return MajikSignatureCore.expectedSignerFromKeyV2(key, algorithms);
   }
 
   /** Build the legacy fixed-field signer shape for explicit V1 operations. */
@@ -4262,7 +4278,7 @@ export class MajikSignatureClient extends MajikKeyClient<
     if (!key.hasSigningKeys) {
       throw new Error(`Account "${id}" has no signing keys`);
     }
-    return MajikSignatureCore.expectedSignerFromKey(key, algorithms);
+    return MajikSignatureCore.expectedSignerFromKeyV2(key, algorithms);
   }
 
   /**
@@ -5003,26 +5019,51 @@ export class MajikSignatureClient extends MajikKeyClient<
   }
 
   /**
-   * Turn whatever the UI has (own accounts, directory contacts, raw
-   * ExpectedSigner objects) into ExpectedSigner[]. Position is preserved, so the
-   * output is usable both as an allowlist (signFile options.expectedSigners) and
-   * as an expected ORDER (verifyFileOrder).
-   *
-   * Contacts resolve to THEIR OWN stored keys, never anything from an envelope.
-   * @param refs - Signer references supplied as keys, expected signer descriptors, or contact identifiers.
-   * @returns The result of the build expected signers operation (`ExpectedSigner[]`).
+   * Build V3 expected-signer descriptors from owned keys, trusted contacts, or
+   * caller-supplied descriptors. Contact keys are explicitly limited to the
+   * requested signing algorithms; encryption/KEM keys are never included.
    */
-  buildExpectedSigners(refs: readonly SignerRef[]): ExpectedSigner[] {
+  buildExpectedSigners(refs: readonly SignerRef[]): ExpectedSignerV3[] {
     return refs.map((ref) => {
       if ("contactId" in ref) {
-        return this._contactToExpectedSigner(ref.contactId);
+        const own = this._keys.get(ref.contactId);
+        if (own?.hasSigningKeys) return MajikSignatureCore.expectedSignerFromKey(own);
+        const contact = this._contacts.getContact(ref.contactId);
+        if (!contact) throw new Error(`Contact not found: "${ref.contactId}"`);
+        return contact.toExpectedSignerV2(DEFAULT_SIGNATURE_ALGORITHMS);
       }
-      if ("keys" in ref) {
-        return this._asLegacyExpectedSigner(ref);
-      }
+      if ("keys" in ref) return ref as ExpectedSignerV3;
       if (typeof (ref as ExpectedSigner).edPublicKey === "string") {
-        return ref as ExpectedSigner;
+        return this._asExpectedSignerV2(ref as ExpectedSigner) as ExpectedSignerV3;
       }
+      return MajikSignatureCore.expectedSignerFromKey(ref as MajikKey);
+    });
+  }
+
+  /** Build V2 expected-signer descriptors for explicitly selected legacy V2 workflows. */
+  buildExpectedSignersV2(refs: readonly SignerRef[]): ExpectedSignerV2[] {
+    return refs.map((ref) => {
+      if ("contactId" in ref) {
+        const own = this._keys.get(ref.contactId);
+        if (own?.hasSigningKeys) return MajikSignatureCore.expectedSignerFromKeyV2(own);
+        const contact = this._contacts.getContact(ref.contactId);
+        if (!contact) throw new Error(`Contact not found: "${ref.contactId}"`);
+        return this._expectedSignerV2FromContact(contact);
+      }
+      if ("keys" in ref) return ref as ExpectedSignerV2;
+      if (typeof (ref as ExpectedSigner).edPublicKey === "string") {
+        return this._asExpectedSignerV2(ref as ExpectedSigner);
+      }
+      return MajikSignatureCore.expectedSignerFromKeyV2(ref as MajikKey);
+    });
+  }
+
+  /** Build fixed-field V1 expected-signer objects for historical V1 APIs. */
+  buildExpectedSignersV1(refs: readonly SignerRef[]): ExpectedSigner[] {
+    return refs.map((ref) => {
+      if ("contactId" in ref) return this._contactToExpectedSigner(ref.contactId);
+      if ("keys" in ref) return this._asLegacyExpectedSigner(ref as ExpectedSignerV2);
+      if (typeof (ref as ExpectedSigner).edPublicKey === "string") return ref as ExpectedSigner;
       return MajikSignature.expectedSignerFromKey(ref as MajikKey);
     });
   }
@@ -5692,11 +5733,11 @@ export class MajikSignatureClient extends MajikKeyClient<
   }): Promise<ExpectedSignerV2[]> {
     const signers = [...(options?.expectedSigners ?? [])];
     if (options?.key) {
-      signers.push(MajikSignatureCore.expectedSignerFromKey(options.key));
+      signers.push(MajikSignatureCore.expectedSignerFromKeyV2(options.key));
     } else if (options?.contactId) {
       const ownKey = this._keys.get(options.contactId);
       if (ownKey?.hasSigningKeys) {
-        signers.push(MajikSignatureCore.expectedSignerFromKey(ownKey));
+        signers.push(MajikSignatureCore.expectedSignerFromKeyV2(ownKey));
       } else {
         const contact = this._contacts.getContact(options.contactId);
         if (!contact) throw new Error(`No contact found for id "${options.contactId}"`);
@@ -5807,7 +5848,7 @@ export class MajikSignatureClient extends MajikKeyClient<
         if (digest) this._recordOrderHistory(digest, result.valid, false, source);
         return result;
       }
-      const expected = this.buildExpectedSigners(expectedOrder);
+      const expected = this.buildExpectedSignersV1(expectedOrder);
       const result = await MajikSignature.verifyFileOrder(file, expected, {
         mimeType: options?.mimeType,
         strict: options?.strict,
@@ -5866,7 +5907,7 @@ export class MajikSignatureClient extends MajikKeyClient<
       if (options?.protocolVersion !== 1) {
         throw new Error("Detached signing-order verification for V1 envelopes requires protocolVersion: 1. V2 envelopes are detected from their declared schema/container version.");
       }
-      const expected = this.buildExpectedSigners(expectedOrder);
+      const expected = this.buildExpectedSignersV1(expectedOrder);
       const resolved = await MajikSignatureEnvelope.from(envelope as EnvelopeInput);
       const result = await MajikSignature.verifyFileDetachedOrder(file, resolved, expected, {
         mimeType: options?.mimeType,
@@ -6196,7 +6237,7 @@ export class MajikSignatureClient extends MajikKeyClient<
     key: MajikKey,
     algorithms?: readonly KeyId[],
   ): ExpectedSignerV2 {
-    return MajikSignatureCore.expectedSignerFromKey(key, algorithms);
+    return MajikSignatureCore.expectedSignerFromKeyV2(key, algorithms);
   }
 
   // ── Private: Signer resolution ────────────────────────────────────────────
