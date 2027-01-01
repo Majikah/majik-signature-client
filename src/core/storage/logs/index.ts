@@ -1,17 +1,17 @@
 
-export * from "./core/adapter-sql";
-export * from "./core/adapter-memory";
+export * from "./core/adapter-sql.js";
+export * from "./core/adapter-memory.js";
 
-export * from "./history/adapter-idb";
-export * from "./history/adapter-sql";
-export * from "./history/adapter-memory";
-export type * from "./history/_types";
+export * from "./history/adapter-idb.js";
+export * from "./history/adapter-sql.js";
+export * from "./history/adapter-memory.js";
+export type * from "./history/_types.js";
 
 
-export * from "./user-activity/adapter-idb";
-export * from "./user-activity/adapter-sql";
-export * from "./user-activity/adapter-memory";
-export type * from "./user-activity/_types";
+export * from "./user-activity/adapter-idb.js";
+export * from "./user-activity/adapter-sql.js";
+export * from "./user-activity/adapter-memory.js";
+export type * from "./user-activity/_types.js";
 
-export type * from "./history/_types";
-export type * from "./user-activity/_types";
+export type * from "./history/_types.js";
+export type * from "./user-activity/_types.js";
