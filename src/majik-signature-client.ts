@@ -3718,7 +3718,7 @@ export class MajikSignatureClient extends MajikKeyClient<
   async verifyFileChain(
     file: FileLike,
     options?: {
-      protocolVersion?: 1 | 2;
+      protocolVersion?: 1 | 2 | 3;
       mimeType?: string;
       now?: Date;
       contactId?: string;
@@ -3785,9 +3785,9 @@ export class MajikSignatureClient extends MajikKeyClient<
    */
   async verifyFileDetachedChain(
     file: FileLike,
-    envelope: EnvelopeInput | EnvelopeInputV2,
+    envelope: EnvelopeInput | EnvelopeInputV2 | EnvelopeInputV3,
     options?: {
-      protocolVersion?: 1 | 2;
+      protocolVersion?: 1 | 2 | 3;
       mimeType?: string;
       now?: Date;
       contactId?: string;
@@ -3814,7 +3814,7 @@ export class MajikSignatureClient extends MajikKeyClient<
       if (options?.protocolVersion !== 1) {
         const result = await this.verifyFileDetached(file, envelope, options);
         const verification = result.fileVerification;
-        if (verification) {
+        if (verification && "versionChainIntegrity" in verification) {
           const latestVersion = verification.envelope?.fileVersions[
             verification.envelope.fileVersions.length - 1
           ];
@@ -3836,6 +3836,9 @@ export class MajikSignatureClient extends MajikKeyClient<
             results: verification.results,
             ...(verification.reason ? { reason: verification.reason } : {}),
           };
+        }
+        if (verification) {
+          throw new TypeError("V3 revision chains use authenticated versionChainHash commitments. Verify the complete chain with verifyRevisionChain() and trusted signer descriptors.");
         }
         if (options?.protocolVersion === 2) {
           throw new Error("No V2 envelope was found for detached chain verification");
@@ -3881,6 +3884,12 @@ export class MajikSignatureClient extends MajikKeyClient<
     },
   ): Promise<Awaited<ReturnType<typeof MajikSignature.verifyFileRevisions>> | RevisionSetVerificationV2> {
     try {
+      const v3Envelope = options?.protocolVersion === 1 || options?.protocolVersion === 2
+        ? null
+        : (await MajikSignatureCore.extractEnvelope(finalFile, { mimeType: options?.mimeType })).envelope;
+      if (v3Envelope) {
+        throw new TypeError("V3 revision chains use authenticated versionChainHash commitments. Verify the revision records with verifyRevisionChain() and trusted signer descriptors.");
+      }
       const v2Envelope = await this.getV2Envelope(finalFile, { mimeType: options?.mimeType });
       if (v2Envelope && options?.protocolVersion === 1) {
         throw new TypeError("A V2 embedded envelope cannot be verified through the V1 revision path.");
@@ -3934,6 +3943,12 @@ export class MajikSignatureClient extends MajikKeyClient<
     },
   ): Promise<Awaited<ReturnType<typeof MajikSignature.verifyFileRevisionsDetached>> | RevisionSetVerificationV2> {
     try {
+      const v3Envelope = options?.protocolVersion === 1 || options?.protocolVersion === 2
+        ? null
+        : await this._getV3DetachedEnvelope(envelope);
+      if (v3Envelope) {
+        throw new TypeError("V3 revision chains use authenticated versionChainHash commitments. Verify the revision records with verifyRevisionChain() and trusted signer descriptors.");
+      }
       const v2Envelope = await this._getV2DetachedEnvelope(envelope);
       if (v2Envelope && options?.protocolVersion === 1) {
         throw new TypeError("A V2 detached envelope cannot be verified through the V1 revision path.");
@@ -6644,7 +6659,7 @@ export class MajikSignatureClient extends MajikKeyClient<
     file: FileLike,
     expectedOrder: readonly SignerRef[],
     options?: {
-      protocolVersion?: 1 | 2;
+      protocolVersion?: 1 | 2 | 3;
       mimeType?: string;
       strict?: boolean;
       now?: Date;
@@ -6706,10 +6721,10 @@ export class MajikSignatureClient extends MajikKeyClient<
    */
   async verifyFileDetachedOrder(
     file: FileLike,
-    envelope: EnvelopeInput | EnvelopeInputV2,
+    envelope: EnvelopeInput | EnvelopeInputV2 | EnvelopeInputV3,
     expectedOrder: readonly SignerRef[],
     options?: {
-      protocolVersion?: 1 | 2;
+      protocolVersion?: 1 | 2 | 3;
       mimeType?: string;
       strict?: boolean;
       now?: Date;
