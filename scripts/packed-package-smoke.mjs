@@ -180,8 +180,9 @@ try {
   }
 
   // Verify every relative runtime reference owned by this package resolves
-  // inside the packed dist tree. Third-party dependency loading is outside
-  // this artifact-integrity check and is tested by the dependency packages.
+  // inside the packed dist tree. Full native Node root-import testing is deferred
+  // until @majikah/majik-key-client publishes an ESM-correct entry point; this
+  // check intentionally does not hide that upstream resolver limitation.
   const runtimeFiles = await collectJavaScriptFiles(distributionDirectory);
   assert.ok(runtimeFiles.length > 0, "packed dist must contain JavaScript files");
   const importPattern = /(?:from\s*|import\s*\(\s*)["'](\.[^"']+)["']/g;
