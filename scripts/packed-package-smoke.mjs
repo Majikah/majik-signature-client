@@ -120,7 +120,7 @@ try {
     '    "packed package is missing MajikSignatureClient." + method,',
     '  );',
     '}',
-  ].join("\\n");
+  ].join("\n");
   await writeFile(join(consumerDirectory, "smoke.mjs"), smokeSource);
 
   const smoke = spawnSync(process.execPath, ["smoke.mjs"], {
