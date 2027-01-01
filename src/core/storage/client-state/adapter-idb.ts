@@ -14,7 +14,7 @@
  */
 
 import type { ClientStateEntry } from "@majikah/majik-key-client";
-import { IDBGenericAdapter } from "../idb-adapter";
+import { IDBGenericAdapter } from "../idb-adapter.js";
 
 const IDB_DB_NAME = "majik-client-state";
 const IDB_STORE_NAME = "client-state";
