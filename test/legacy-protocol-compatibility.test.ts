@@ -291,10 +291,12 @@ describe("Phase E: adversarial and cross-version regressions", () => {
       },
     );
     const stamped = await client.attachTSA(signature, token, tsaSigner, {
+      expectedRequest: request,
       now: new Date(STAMP),
     });
 
     const valid = await client.verifyTSA(stamped, tsaSigner, {
+      expectedRequest: request,
       now: new Date(STAMP),
     });
     expect(valid.valid).toBe(true);
@@ -304,6 +306,7 @@ describe("Phase E: adversarial and cross-version regressions", () => {
     expect(valid.fresh).toBe(true);
 
     const stale = await client.verifyTSA(stamped, tsaSigner, {
+      expectedRequest: request,
       now: new Date("2026-12-31T12:00:05.000Z"),
       maxAgeMs: 1,
     });
