@@ -4533,38 +4533,45 @@ export class MajikSignatureClient extends MajikKeyClient<
   async resignFile(
     file: FileLike,
     options?: {
-      protocolVersion?: 1 | 2;
+      protocolVersion?: 1 | 2 | 3;
       contentType?: string;
       timestamp?: string;
       mimeType?: string;
       accountId?: string;
       validUntil?: string;
-      expectedSigners?: Array<ExpectedSigner | ExpectedSignerV2>;
+      expectedSigners?: Array<ExpectedSigner | ExpectedSignerV2 | ExpectedSignerV3>;
       algorithms?: readonly KeyId[];
       hashAlgorithm?: HashAlgorithmId;
-      policy?: EnvelopePolicyOptionsV2;
+      policy?: EnvelopePolicyOptionsV2 | EnvelopePolicyOptionsV3;
       message?: string;
     },
-  ): Promise<SignFileV2Result | Awaited<ReturnType<typeof MajikSignature.signFile>>> {
-    if (options?.protocolVersion === 1) {
-      return this.signFile(file, options);
+  ): Promise<SignFileV2Result | SignFileV3Result | Awaited<ReturnType<typeof MajikSignature.signFile>>> {
+    const protocolVersion = options?.protocolVersion ?? 3;
+    if (protocolVersion === 1) return this.signFile(file, { ...options, protocolVersion: 1 });
+
+    if (protocolVersion === 2) {
+      const v3Envelope = await this.getV3Envelope(file, { mimeType: options?.mimeType });
+      if (v3Envelope) {
+        throw new TypeError("Cannot create a V2 revision over a V3 envelope. Keep the artifact on its declared protocol.");
+      }
+      const envelope = await this.getV2Envelope(file, { mimeType: options?.mimeType });
+      if (!envelope) return this.signFile(file, { ...options, protocolVersion: 2 });
+      const resetEnvelope = MajikSignatureEnvelopeV2.fromJSON({
+        ...envelope.toJSON(),
+        alg: [],
+        signatures: [],
+      });
+      return this.signFile(file, { ...options, protocolVersion: 2, existingEnvelope: resetEnvelope });
     }
 
-    const envelope = await this.getV2Envelope(file, {
-      mimeType: options?.mimeType,
-    });
-    if (!envelope) return this.signFile(file, options);
-
-    const resetEnvelope = MajikSignatureEnvelopeV2.fromJSON({
-      ...envelope.toJSON(),
-      alg: [],
+    const envelope = await this.getV3Envelope(file, { mimeType: options?.mimeType });
+    if (!envelope) return this.signFile(file, { ...options, protocolVersion: 3 });
+    const { seal: _seal, ...unsignedEnvelope } = envelope.toJSON();
+    const resetEnvelope = MajikSignatureEnvelopeV3.fromJSON({
+      ...unsignedEnvelope,
       signatures: [],
     });
-    return this.signFile(file, {
-      ...options,
-      protocolVersion: 2,
-      existingEnvelope: resetEnvelope,
-    });
+    return this.signFile(file, { ...options, protocolVersion: 3, existingEnvelope: resetEnvelope });
   }
 
   /**
@@ -6959,6 +6966,11 @@ export class MajikSignatureClient extends MajikKeyClient<
    * each resolved detached envelope to the core V2 order verifier; V1 maps keep
    * their explicit compatibility path.
    */
+  /**
+   * Verify legacy V1/V2 signing-order projections for every file in a map.
+   * V3 uses a separately signed order attestation; the signature-array order
+   * is not authenticated evidence.
+   */
   async verifyMjksMapOrder(
     mapInput: MjksMapInput,
     files: BatchVerifyInput[],
@@ -6975,22 +6987,25 @@ export class MajikSignatureClient extends MajikKeyClient<
     source: HistorySource = HistorySources.SYSTEM,
   ): Promise<{ results: MjksMapOrderFileResult[]; allOrdered: boolean }> {
     try {
-      if (options?.protocolVersion === 1) {
-        if (mapInput instanceof MajikSignatureMapV2) {
-          throw new TypeError("A V2 MJKSMAP cannot be verified through the V1 order path.");
-        }
+      const detected = await detectMjksMapProtocol(mapInput);
+      if (options?.protocolVersion !== undefined && options.protocolVersion !== detected) {
+        throw new TypeError(`Requested MJKSMAP V${options.protocolVersion}, but the artifact declares V${detected}`);
+      }
+      if (detected === 3) {
+        throw new TypeError("V3 order is represented by a signed order attestation. Verify the attestation with verifySigningOrder(); do not infer order from signature-array position.");
+      }
+
+      const results: MjksMapOrderFileResult[] = [];
+      if (detected === 1) {
         const map = mapInput instanceof MajikSignatureMap
           ? mapInput
-          : await MajikSignatureMap.from(mapInput as Blob | Uint8Array | MjksMapJSON);
-        const results: MjksMapOrderFileResult[] = [];
+          : mapInput instanceof Blob || mapInput instanceof Uint8Array
+            ? await MajikSignatureMap.from(mapInput)
+            : await MajikSignatureMap.fromJSON(mapInput as MjksMapJSON);
         for (const file of files) {
           const resolved = await map.resolveEntry(file.path, file.blob);
-          if (resolved.status === "not_found" || !resolved.entry) {
-            results.push({ path: file.path, resolveStatus: resolved.status, reason: "No map entry matches this path or content" });
-            continue;
-          }
-          if (resolved.status === "path_tampered") {
-            results.push({ path: file.path, resolveStatus: resolved.status, reason: "File content no longer matches what was signed" });
+          if (!resolved.entry || resolved.status === "not_found" || resolved.status === "path_tampered") {
+            results.push({ path: file.path, resolveStatus: resolved.status, reason: "No matching V1 map entry exists or the file content was changed" });
             continue;
           }
           try {
@@ -7003,57 +7018,50 @@ export class MajikSignatureClient extends MajikKeyClient<
               source,
             );
             results.push({ path: file.path, resolveStatus: resolved.status, order, reason: order.reason });
-          } catch (err) {
-            results.push({ path: file.path, resolveStatus: resolved.status, reason: err instanceof Error ? err.message : String(err) });
+          } catch (error) {
+            results.push({ path: file.path, resolveStatus: resolved.status, reason: error instanceof Error ? error.message : String(error) });
           }
         }
-        return {
-          results,
-          allOrdered: results.length > 0 && results.every((entry) => entry.order?.valid === true),
-        };
-      }
-
-      const map = mapInput instanceof MajikSignatureMap
-        ? MajikSignatureMapV2.fromLegacyJSON(mapInput.toJSON())
-        : await MajikSignatureMapV2.from(mapInput as MajikSignatureMapV2 | MjksMapV2JSON | MjksMapJSON | Blob | Uint8Array);
-      const results: MjksMapOrderFileResult[] = [];
-      for (const file of files) {
-        const resolved = await map.resolveEntry(file.path, file.blob);
-        if (resolved.status === "not_found" || !resolved.entry) {
-          results.push({ path: file.path, resolveStatus: resolved.status, reason: "No map entry matches this path or content" });
-          continue;
-        }
-        if (resolved.status === "path_tampered") {
-          results.push({ path: file.path, resolveStatus: resolved.status, reason: "File content no longer matches what was signed" });
-          continue;
-        }
-        try {
-          const hasV2Signatures = resolved.entry.envelope.signatures.some((signature) => signature.payloadVersion === 2);
-          if (!hasV2Signatures) {
-            throw new Error("This MJKSMAP entry contains V1 signatures. Pass protocolVersion: 1 to use the V1 order verifier.");
+      } else {
+        const map = mapInput instanceof MajikSignatureMapV2
+          ? mapInput
+          : mapInput instanceof Blob || mapInput instanceof Uint8Array
+            ? await MajikSignatureMapV2.fromMJKSMAP(mapInput)
+            : await MajikSignatureMapV2.fromJSON(mapInput as MjksMapV2JSON);
+        for (const file of files) {
+          const resolved = await map.resolveEntry(file.path, file.blob);
+          if (!resolved.entry || resolved.status === "not_found" || resolved.status === "path_tampered") {
+            results.push({ path: file.path, resolveStatus: resolved.status, reason: "No matching V2 map entry exists or the file content was changed" });
+            continue;
           }
-          const refs = typeof expectedOrder === "function" ? expectedOrder(resolved.entry.path) : expectedOrder;
-          const expectedSigners = options?.expectedSigners ? this.buildExpectedSignersV2(options.expectedSigners) : undefined;
-          const trustedTsaSigners = options?.trustedTsaSigners ? this.buildExpectedSignersV2(options.trustedTsaSigners) : undefined;
-          const order = await MajikSignatureCore.verifyFileDetachedOrder(file.blob, resolved.entry.envelope, this.buildExpectedSignersV2(refs), {
-            ...(options?.mimeType ?? resolved.entry.mimeType ? { mimeType: options?.mimeType ?? resolved.entry.mimeType } : {}),
-            ...(options?.strict !== undefined ? { strict: options.strict } : {}),
-            ...(options?.now ? { now: options.now } : {}),
-            ...(expectedSigners ? { expectedSigners } : {}),
-            ...(options?.allowEmbeddedSigners !== undefined || expectedSigners
-              ? { allowEmbeddedSigners: options?.allowEmbeddedSigners ?? false }
-              : {}),
-            ...(trustedTsaSigners ? { trustedTsaSigners } : {}),
-          });
-          const digest = resolved.entry.envelope.signatures[0]?.contentHash;
-          if (digest) this._recordOrderHistory(MajikHash.fromJSON(digest).toBase64(), order.valid, true, source);
-          results.push({ path: file.path, resolveStatus: resolved.status, order, reason: order.reason });
-        } catch (err) {
-          results.push({ path: file.path, resolveStatus: resolved.status, reason: err instanceof Error ? err.message : String(err) });
+          try {
+            const hasV2Signatures = resolved.entry.envelope.signatures.some((signature) => signature.payloadVersion === 2);
+            if (!hasV2Signatures) throw new Error("This V2 map entry does not contain V2 signatures");
+            const refs = typeof expectedOrder === "function" ? expectedOrder(resolved.entry.path) : expectedOrder;
+            const expectedSigners = options?.expectedSigners ? this.buildExpectedSignersV2(options.expectedSigners) : undefined;
+            const trustedTsaSigners = options?.trustedTsaSigners ? this.buildExpectedSignersV2(options.trustedTsaSigners) : undefined;
+            const order = await MajikSignatureCore.verifyFileDetachedOrder(
+              file.blob,
+              resolved.entry.envelope,
+              this.buildExpectedSignersV2(refs),
+              {
+                ...(options?.mimeType ?? resolved.entry.mimeType ? { mimeType: options?.mimeType ?? resolved.entry.mimeType } : {}),
+                ...(options?.strict !== undefined ? { strict: options.strict } : {}),
+                ...(options?.now ? { now: options.now } : {}),
+                ...(expectedSigners ? { expectedSigners } : {}),
+                ...(options?.allowEmbeddedSigners !== undefined || expectedSigners
+                  ? { allowEmbeddedSigners: options?.allowEmbeddedSigners ?? false }
+                  : {}),
+                ...(trustedTsaSigners ? { trustedTsaSigners } : {}),
+              },
+            );
+            const digest = resolved.entry.envelope.signatures[0]?.contentHash;
+            if (digest) this._recordOrderHistory(MajikHash.fromJSON(digest).toBase64(), order.valid, true, source);
+            results.push({ path: file.path, resolveStatus: resolved.status, order, reason: order.reason });
+          } catch (error) {
+            results.push({ path: file.path, resolveStatus: resolved.status, reason: error instanceof Error ? error.message : String(error) });
+          }
         }
-      }
-      if (options?.protocolVersion === 2 && results.some((entry) => entry.reason?.includes("contains V1 signatures"))) {
-        throw new TypeError("protocolVersion: 2 was requested, but the MJKSMAP contains one or more V1-only entries.");
       }
       return {
         results,
