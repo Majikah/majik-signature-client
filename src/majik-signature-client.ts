@@ -137,6 +137,24 @@ import type {
   MjksMapJSON,
 } from "@majikah/majik-signature";
 import { MajikImageSignature } from "@majikah/majik-signature/experimental/stamp";
+import {
+  buildRevisionChainHashV3,
+  verifyRevisionChainV3,
+  verifySigningOrderV3,
+  createChainAnchorRequestV3,
+  verifyChainAnchorV3,
+} from "./core/signature/v3-capabilities";
+import type {
+  ClientRevisionChainBuildInputV3,
+  ClientRevisionChainVerifyInputV3,
+  ClientRevisionChainVerificationV3,
+  ClientSigningOrderVerifyInputV3,
+  ClientSigningOrderVerificationV3,
+  ClientChainAnchorCreateInputV3,
+  ClientChainAnchorRequestV3,
+  ClientChainAnchorVerifyInputV3,
+  ClientChainAnchorVerificationV3,
+} from "./core/signature/v3-capabilities";
 import { arrayToBase64, base64ToUint8Array } from "./core/utils/utilities";
 import {
   isV2SignatureRecord,
@@ -7063,6 +7081,39 @@ export class MajikSignatureClient extends MajikKeyClient<
     trustedTsaSigner?: ExpectedSignerV2,
   ) {
     return signature.verifyTSA(trustedTsaSigner);
+  }
+
+  /** Build the authenticated V3 revision-chain hash for versionChainHash. */
+  buildRevisionChainHash(input: ClientRevisionChainBuildInputV3) {
+    return buildRevisionChainHashV3(input);
+  }
+
+  /** Verify a V3 revision chain against caller-supplied trusted signer descriptors. */
+  verifyRevisionChain(
+    input: ClientRevisionChainVerifyInputV3,
+  ): Promise<ClientRevisionChainVerificationV3> {
+    return verifyRevisionChainV3(input);
+  }
+
+  /** Verify a V3 signing-order attestation against its envelope and trusted issuer. */
+  verifySigningOrder(
+    input: ClientSigningOrderVerifyInputV3,
+  ): Promise<ClientSigningOrderVerificationV3> {
+    return verifySigningOrderV3(input);
+  }
+
+  /** Create an external chain-anchor request for the exact V3 envelope seal. */
+  createChainAnchorRequest(
+    input: ClientChainAnchorCreateInputV3,
+  ): ClientChainAnchorRequestV3 {
+    return createChainAnchorRequestV3(input);
+  }
+
+  /** Verify external V3 chain-anchor evidence using the caller's provider. */
+  verifyChainAnchor(
+    input: ClientChainAnchorVerifyInputV3,
+  ): Promise<ClientChainAnchorVerificationV3> {
+    return verifyChainAnchorV3(input);
   }
 
   private _isV2EnvelopeInput(input: EnvelopeInput | EnvelopeInputV2): boolean {
