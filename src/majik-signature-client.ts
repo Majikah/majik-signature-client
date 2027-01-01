@@ -3372,6 +3372,17 @@ export class MajikSignatureClient extends MajikKeyClient<
       key?: MajikKey;
       expectedSignerId?: string;
       expectedSigners?: readonly (ExpectedSignerV2 | ExpectedSignerV3)[];
+      expectedSealer?: ExpectedSignerV3;
+      expectedTsa?: ExpectedSignerV3;
+      trustProvider?: TrustProvider;
+      requireTrustedTimestamps?: boolean;
+      maxTimestampAgeMs?: number;
+      maxTimestampFutureSkewMs?: number;
+      algorithmPolicyProvider?: SignatureAlgorithmPolicyProvider;
+      requireTrustedSigners?: boolean;
+      requireTrustedSealer?: boolean;
+      requiredSigners?: readonly string[];
+      quorum?: { minimumSigners: number };
       allowEmbeddedSigners?: boolean;
       mimeType?: string;
       now?: Date;
@@ -3400,7 +3411,7 @@ export class MajikSignatureClient extends MajikKeyClient<
           ]),
         );
         if (options?.key) {
-          const signer = MajikSignatureCore.expectedSignerFromKeyV2(options.key);
+          const signer = MajikSignatureCore.expectedSignerFromKey(options.key);
           signers.set(signer.signerId, signer);
         } else if (options?.contactId) {
           const ownKey = this._keys.get(options.contactId);
@@ -6191,9 +6202,11 @@ export class MajikSignatureClient extends MajikKeyClient<
         } else if (v3Options?.contactId) {
           expectedSigners.push(...this.buildExpectedSigners([{ contactId: v3Options.contactId }]));
         } else if (v3Options?.address) {
-          const key = await this._keys.getByAddress(v3Options.address);
-          if (!key) throw new Error("No local signing key matches the supplied address");
-          expectedSigners.push(MajikSignatureCore.expectedSignerFromKey(key));
+          const contact = await this._contacts.getContactByAddress(v3Options.address);
+          if (!contact) throw new Error("No trusted contact matches the supplied address");
+          expectedSigners.push(
+            contact.toExpectedSignerV2(DEFAULT_SIGNATURE_ALGORITHMS) as ExpectedSignerV3,
+          );
         }
 
         const verification = await MajikSignatureCore.verifyFilesFromMjksMap(
@@ -6399,9 +6412,11 @@ export class MajikSignatureClient extends MajikKeyClient<
         } else if (v3Options?.contactId) {
           expectedSigners.push(...this.buildExpectedSigners([{ contactId: v3Options.contactId }]));
         } else if (v3Options?.address) {
-          const key = await this._keys.getByAddress(v3Options.address);
-          if (!key) throw new Error("No local signing key matches the supplied address");
-          expectedSigners.push(MajikSignatureCore.expectedSignerFromKey(key));
+          const contact = await this._contacts.getContactByAddress(v3Options.address);
+          if (!contact) throw new Error("No trusted contact matches the supplied address");
+          expectedSigners.push(
+            contact.toExpectedSignerV2(DEFAULT_SIGNATURE_ALGORITHMS) as ExpectedSignerV3,
+          );
         }
 
         const verification = await MajikSignatureCore.verifyFilesFromMjksMapStream(
@@ -6529,7 +6544,7 @@ export class MajikSignatureClient extends MajikKeyClient<
    * V2 batch summary helper. Uses the same aggregate semantics as core SDK 2.1.0.
    */
   summarizeV2BatchVerification(results: readonly FileVerifyResultV2[]): BatchVerifySummaryV2 {
-    return MajikSignatureCore.summarizeBatchVerification(results);
+    return MajikSignatureCore.summarizeBatchVerificationV2(results);
   }
 
   /**
