@@ -117,7 +117,7 @@ Pass a preset through the client's V3 `algorithms` option. Hybrid Standard remai
 | --- | --- |
 | `signFile(file, options?, source?)` | Create an embedded signature; V3 by default. |
 | `signFileDetached(file, options?, source?)` | Create a detached `.mjksig` envelope; V3 by default. |
-| `resignFile(file, options?)` | Re-sign a V3 file as a new version while preserving its authenticated policy and revision commitments. |
+| `resignFile(file, options?)` | Strip the prior signature and create a fresh V3 envelope, retaining signer/algorithm policy constraints unless replaced. It does not continue the prior signature sequence. |
 | `verifyFile(file, options?, source?)` | Verify an embedded V1/V2/V3 file and return protocol-specific cryptographic, trust, policy, timestamp, and seal evidence. |
 | `verifyFileDetached(file, envelope, options?, source?)` | Verify file bytes against a detached V1, V2, or V3 envelope. |
 | `extractSignature(file, options?)` | Extract versioned signatures from an embedded file. |
@@ -137,7 +137,7 @@ For V2 files, `VerifyResult.fileVerification` preserves the underlying `FileVeri
 - Seal integrity.
 - The parsed V2 envelope, handler, and detected MIME type.
 
-When `expectedSignerId` selects one signer, that signer is checked against caller-supplied trusted keys. Other signatures are still checked for cryptographic consistency using embedded keys and report `keySource: "embedded"`. For full-envelope trusted verification, supply every trusted participant in `expectedSigners`.
+When `expectedSignerId` selects one signer, that signer is checked against caller-supplied trusted keys. By default, V3 verification requires trusted descriptors for every participant; applications may explicitly pass `allowEmbeddedSigners: true` to check unmatched participants with embedded keys (reported as `keySource: "embedded"`). For full-envelope trusted verification, supply every trusted participant in `expectedSigners`.
 
 ### Policies and algorithms
 
