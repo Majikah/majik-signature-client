@@ -6,6 +6,8 @@ This reference covers the V3-first public surface of `@majikah/majik-signature-c
 
 Node.js **22.12.0 or newer** is required by the underlying `@majikah/majik-signature@3.0.0` SDK.
 
+The client package's own emitted ESM modules use explicit relative `.js` specifiers. However, a full native Node ESM import also loads `@majikah/majik-key-client@1.1.0`; its published entry point currently contains an extensionless relative import that Node's strict ESM resolver cannot resolve. This is an upstream dependency limitation, not a client-owned path. Until a corrected upstream release is available, direct Node ESM loading of the package root may fail at that dependency.
+
 ## 3.0.0 protocol contract
 
 - Unsuffixed creation methods use V3: raw content, embedded/detached files, authenticated seals, MJKSMAP batches, SignRoom sessions, and TSA issuance.
