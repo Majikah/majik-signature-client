@@ -7,6 +7,16 @@
  * narrower module path.
  */
 export * from "./majik-signature-client";
+export {
+  isV1SignatureRecord,
+  isV2SignatureRecord,
+  isV3SignatureRecord,
+  parseSignatureRecord,
+  parseSignatureRecordCBOR,
+  getSignatureProtocolVersion,
+  signatureHashMetadata,
+  historyDigestMetadata,
+} from "./core/signature/protocol";
 export type {
   ClientSignatureRecord,
   ClientSignatureJSON,
