@@ -517,7 +517,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
           passphrase,
           "Duplicate",
         ),
-      ).rejects.toThrow("Account with the same ID already exists");
+      ).rejects.toThrow("Account already exists in the keystore");
     });
 
     it("updates own-account metadata through the contact directory and keystore", async () => {
@@ -1251,6 +1251,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       const signatures = await client.extractSignature(second.blob);
       expect(signatures).toHaveLength(1);
       expect(signatures[0].signerId).toBe(keyA.fingerprint);
+      expect(second.envelope.policy).toEqual(first.envelope.policy);
     });
 
     it("rejects embedded verification after file bytes are tampered", async () => {
@@ -1677,12 +1678,20 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       const resultsA = await client.verifyFileDetached(
         second.blob,
         second.envelope,
-        { key: keyA, expectedSignerId: keyA.fingerprint },
+        {
+          key: keyA,
+          expectedSignerId: keyA.fingerprint,
+          allowEmbeddedSigners: true,
+        },
       );
       const resultsB = await client.verifyFileDetached(
         second.blob,
         second.envelope,
-        { key: keyB, expectedSignerId: keyB.fingerprint },
+        {
+          key: keyB,
+          expectedSignerId: keyB.fingerprint,
+          allowEmbeddedSigners: true,
+        },
       );
 
       expect(resultsA.valid).toBe(true);
