@@ -1358,7 +1358,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
     });
 
     it("round-trips V1 and V2 signature records through core CBOR dispatch", async () => {
-      const v2 = await client.signContent(DUMMY_CONTENT);
+      const v2 = await client.signContent(DUMMY_CONTENT, { protocolVersion: 2 });
       const restoredV2 = client.deserializeSignatureCBOR(v2.toCBOR());
 
       expect(restoredV2).toBeInstanceOf(MajikSignatureRecordV2);
@@ -1576,7 +1576,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       });
 
       expect(signed.blob).toBeInstanceOf(Blob);
-      expect(signed.envelope).toBeInstanceOf(MajikSignatureEnvelopeV2);
+      expect(signed.envelope).toBeInstanceOf(MajikSignatureEnvelopeV3);
       expect(signed.signature.signerId).toBe(keyA.fingerprint);
 
       const result = await client.verifyFileDetached(
@@ -1613,7 +1613,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       );
 
       expect(verification.valid).toBe(true);
-      expect(verification.fileVerification?.fileContentValid).toBe(true);
+      expect(verification.contentVerified).toBe(true);
     });
 
     it("retains compatibility with legacy canonicalized-ZIP detached ODT signatures", async () => {
@@ -1677,7 +1677,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       expect(resultsA.keySource).toBe("caller");
       expect(
         resultsA.fileVerification?.results.find(
-          (entry) => entry.signerId === keyB.fingerprint,
+          (entry) => entry.verification.signerId === keyB.fingerprint,
         )?.keySource,
       ).toBe("embedded");
       expect(resultsB.valid).toBe(true);
@@ -1765,23 +1765,27 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
 
     it("supports file revision chains and verifies supplied revisions", async () => {
       const v1 = await client.signFile(blobFromText("version one"), {
+        protocolVersion: 2,
         contentType: "text/plain",
       });
 
       const v2Source = blobFromText("version two");
       const v2 = await client.signFile(v2Source, {
+        protocolVersion: 2,
         contentType: "text/plain",
         priorSignedFile: v1.blob,
         accountId: keyB.id,
       });
 
       const v3 = await client.signFile(blobFromText("version three"), {
+        protocolVersion: 2,
         contentType: "text/plain",
         priorSignedFile: v2.blob,
         accountId: keyC.id,
       });
 
       const chainResult = await client.verifyFileChain(v3.blob, {
+        protocolVersion: 2,
         mimeType: "text/plain",
       });
 
@@ -2008,7 +2012,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
 
       await expect(
         client.signFile(sealed.blob, { accountId: keyB.id }),
-      ).rejects.toThrow(/Cannot sign a sealed (?:v2 )?envelope/);
+      ).rejects.toThrow(/Cannot co-sign a sealed V3 envelope/);
     });
 
     it("returns a non-sealed result for an ordinary signed file", async () => {
