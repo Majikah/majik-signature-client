@@ -28,6 +28,8 @@ Requires Node.js **22.12.0 or newer** and uses `@majikah/majik-signature@^3.0.0`
 npm install @majikah/majik-signature-client
 ```
 
+**Native Node ESM note:** this package's emitted relative imports use explicit `.js` specifiers. A full native Node import also loads `@majikah/majik-key-client@1.1.0`, whose published entry point currently contains an extensionless relative import that Node's strict ESM resolver cannot resolve. Until that upstream package publishes a corrected entry point, direct Node ESM loading of the client root may fail at that dependency; the client does not patch or mask the upstream module.
+
 ## Initialize
 
 ```typescript
