@@ -3573,7 +3573,7 @@ export class MajikSignatureClient extends MajikKeyClient<
         // Inspect the detached container's declared version before parsing.
         // A V2 MJKSIG payload is parsed strictly; malformed V2 data must never
         // fall through to the V1 parser merely because its V2 decoder failed.
-        const parsedEnvelope = await this._getV2DetachedEnvelope(envelope);
+        const parsedEnvelope = (await this._getV2DetachedEnvelope(envelope)) ?? undefined;
         v2Envelope = this._hasV2PayloadSignature(parsedEnvelope)
           ? parsedEnvelope
           : undefined;
