@@ -5001,8 +5001,15 @@ export class MajikSignatureClient extends MajikKeyClient<
     options?: { mimeType?: string },
   ): Promise<ExpectedSigner[] | ExpectedSignerV3[] | null> {
     try {
-      const v3Allowlist = await this.getV3Allowlist(file, options);
-      if (v3Allowlist) return v3Allowlist;
+      const v3Envelope = await this.getV3Envelope(file, options);
+      if (v3Envelope) {
+        return v3Envelope.policy.signers.mode === "allowlist"
+          ? v3Envelope.policy.signers.allowedSigners.map((signer) => ({
+              signerId: signer.signerId,
+              keys: signer.keys.map((entry) => ({ id: entry.id, publicKey: entry.publicKey })),
+            }))
+          : null;
+      }
       const v2Envelope = await this.getV2Envelope(file, options);
       if (v2Envelope) {
         const allowlist = (v2Envelope.allowlist ?? []).map((signer) =>
