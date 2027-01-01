@@ -219,7 +219,10 @@ V1/V2 envelope, map, and legacy ordering helpers remain available for existing d
 V3 signing-order attestations are now available directly from the client package root through the core SDK 3.0.1 `MajikSignatureOrderV3` export. Create an issuer-signed attestation for a completed, authenticated V3 envelope, serialize it as JSON or deterministic CBOR, and verify it through the client's `verifySigningOrder()` adapter. Verification must receive the original content bytes and caller-trusted descriptors for every participant; signature-array position alone is not proof.
 
 ```typescript
-import { MajikSignatureOrderV3 } from "@majikah/majik-signature-client";
+import {
+  MajikSignatureClient,
+  MajikSignatureOrderV3,
+} from "@majikah/majik-signature-client";
 
 const order = await MajikSignatureOrderV3.create(
   completedEnvelope,

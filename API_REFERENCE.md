@@ -86,7 +86,7 @@ V2/V3 verification is asynchronous. Callers must await all verification methods.
 
 ### Core record-level verification
 
-The client delegates cryptographic parsing and protocol dispatch to `@majikah/majik-signature@3.0.0`. Applications that need commitment-only operations can use the core facade directly:
+The client delegates cryptographic parsing and protocol dispatch to `@majikah/majik-signature@3.0.1`. Applications that need commitment-only operations can use the core facade directly:
 
 - `MajikSignature.verifyCommitment()` verifies a V1, V2, or V3 signature commitment without the original content bytes.
 - `MajikSignature.verifyDigest()` checks a V1 Base64 SHA-256 digest or V2/V3 algorithm-tagged digest against the signature commitment.
@@ -211,7 +211,7 @@ For V2/V3 history, `SignatureOperation.digest` stores the raw digest and the opt
 
 ## MJKSMAP batch and streaming
 
-The client defaults batch/map creation to the authenticated V3 API in core SDK 3.0.0:
+The client defaults batch/map creation to the authenticated V3 API in core SDK 3.0.1:
 
 | Method | Behavior |
 | --- | --- |
@@ -320,7 +320,7 @@ V2 session and TSA helpers are `signSessionFileV2()`, `verifySessionFileV2()`, `
 
 The client test suite exercises declared-version parsing and serialization, V1/V2 compatibility, V3 content/file verification, detached sidecar tampering, malformed and truncated artifacts, manifest truncation, trusted-signer mismatch, session-context binding, V3 revision-chain tampering, and seal-bound chain-anchor evidence. The CI workflow runs TypeScript type checking, linting, tests, build, and a packed-tarball consumer smoke test on Node.js 22 and 24.
 
-The V3 signing-order adapter delegates to the core capability registry. In core SDK 3.0.0, the verifier capability is present but `MajikSignatureOrderV3` is not yet publicly exported as a constructor/parser. Applications therefore need an order instance from a separately available core integration until that public factory contract is added upstream; the client does not duplicate the signing-order wire protocol.
+The V3 signing-order adapter delegates verification to the core capability registry. Core SDK 3.0.1 publicly exports `MajikSignatureOrderV3`; the client package root re-exports that class and its JSON/verification types. The client does not duplicate signing-order serialization, hashing, or cryptographic verification.
 
 ## Related documentation
 

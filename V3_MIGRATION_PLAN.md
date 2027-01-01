@@ -33,7 +33,7 @@ This is a major-version migration. It must update the public TypeScript contract
 
 ### Phase 1 — Dependencies, protocol types, and public API
 
-- Upgrade `@majikah/majik-signature` to `^3.0.0`.
+- Upgrade `@majikah/majik-signature` to `^3.0.1`.
 - Align the direct `@majikah/majik-key` dependency with the minimum version required by the V3 core release (currently expected to be `^1.6.0`); verify the remaining package combination before locking versions.
 - Update `package-lock.json` through a clean install and verify there is one coherent dependency graph.
 - Introduce V3 record, JSON, envelope, map, batch, session, and related public types alongside retained V1/V2 types.
@@ -103,7 +103,7 @@ This is a major-version migration. It must update the public TypeScript contract
 ### Public contracts and dependencies
 
 - [x] Confirm and document the upstream V3 API/type surface used by this client.
-- [x] Upgrade `@majikah/majik-signature` to `^3.0.0`.
+- [x] Upgrade `@majikah/majik-signature` to `^3.0.1`.
 - [x] Align `@majikah/majik-key` and validate all related dependency versions.
 - [x] Regenerate and validate `package-lock.json`.
 - [x] Add V3 record, JSON, envelope, map, batch, session, and result types.
