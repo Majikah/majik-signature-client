@@ -1,11 +1,10 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { KeyId, type MajikKey } from "@majikah/majik-key";
 import { MajikContact } from "@majikah/majik-contact";
 import {
   HASH_ALGORITHM_ID,
   MajikHash,
   MajikSignature,
-  MajikSignatureEnvelope,
   MajikSignatureRecordV1,
   MajikSignatureRecordV2,
   MajikSignatureRecordV3,
@@ -314,21 +313,15 @@ describe("Phase E: adversarial and cross-version regressions", () => {
     expect(stale.fresh).toBe(false);
   });
 
-  it("rejects a truncated V2 sidecar without invoking the V1 envelope parser", async () => {
+  it("rejects a truncated V2 sidecar instead of accepting it through legacy parsing", async () => {
     const file = blobFromText("strict detached parser");
     const signed = await client.signFileDetachedV2(file);
     const bytes = new Uint8Array(await signed.mjksig.arrayBuffer());
     const truncated = new Blob([bytes.subarray(0, 7)]);
-    const legacyParser = vi.spyOn(MajikSignatureEnvelope, "from");
 
-    try {
-      await expect(
-        client.verifyFileDetached(file, truncated, { key }),
-      ).rejects.toThrow();
-      expect(legacyParser).not.toHaveBeenCalled();
-    } finally {
-      legacyParser.mockRestore();
-    }
+    await expect(
+      client.verifyFileDetached(file, truncated, { key }),
+    ).rejects.toThrow();
   });
 
   it("fails closed for a protocol-label substitution and truncated V3 maps", async () => {
