@@ -50,7 +50,8 @@
     "prepublishOnly": "npm run build",
     "package": "npm run build && npm version patch && git push && git push --tags",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:packed": "node scripts/packed-package-smoke.mjs"
   },
   "dependencies": {
     "@majikah/majik-cjson": "^0.0.3",
