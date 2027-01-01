@@ -1,5 +1,5 @@
-import { MajikSignatureStampJSON } from "../../stamp/majik-signature-stamp";
-import { IDBGenericAdapter } from "../idb-adapter";
+import { MajikSignatureStampJSON } from "../../stamp/majik-signature-stamp.js";
+import { IDBGenericAdapter } from "../idb-adapter.js";
 
 const IDB_DB_NAME = "majik-signature-stamps";
 const IDB_STORE_NAME = "stamps";
