@@ -4100,7 +4100,11 @@ export class MajikSignatureClient extends MajikKeyClient<
       const v2Envelope = await this.getV2Envelope(file, options);
       if (v2Envelope) {
         const aggregate = await this.verifyFile(file, options, source);
-        const results = aggregate.fileVerification?.results ?? [];
+        const verification = aggregate.fileVerification;
+        if (!verification || !("versionChainIntegrity" in verification)) {
+          return [aggregate];
+        }
+        const results = verification.results;
         if (!results.length) return [aggregate];
         return results.map((entry) => {
           const digest = entry.contentHash;
@@ -4523,7 +4527,8 @@ export class MajikSignatureClient extends MajikKeyClient<
         const unsigned = await MajikSignatureEmbedV3.prepareDetachedContent(file, {
           mimeType: options?.mimeType,
         });
-        return new Blob([unsigned.content], { type: unsigned.mimeType });
+        const ownedContent = Uint8Array.from(unsigned.content);
+        return new Blob([ownedContent.buffer as ArrayBuffer], { type: unsigned.mimeType });
       }
       if (await this.getV2Envelope(file, options)) {
         const unsigned = await MajikSignatureEmbedV2.getUnsignedFileBytes(
