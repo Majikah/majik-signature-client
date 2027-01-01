@@ -4992,17 +4992,16 @@ export class MajikSignatureClient extends MajikKeyClient<
   async getAllowlist(
     file: FileLike,
     options?: { mimeType?: string },
-  ): Promise<ExpectedSigner[] | null> {
+  ): Promise<ExpectedSigner[] | ExpectedSignerV3[] | null> {
     try {
+      const v3Allowlist = await this.getV3Allowlist(file, options);
+      if (v3Allowlist) return v3Allowlist;
       const v2Envelope = await this.getV2Envelope(file, options);
       if (v2Envelope) {
-        return (v2Envelope.allowlist ?? []).map((signer) =>
+        const allowlist = (v2Envelope.allowlist ?? []).map((signer) =>
           this._asLegacyExpectedSigner(signer),
-        ).length
-          ? (v2Envelope.allowlist ?? []).map((signer) =>
-              this._asLegacyExpectedSigner(signer),
-            )
-          : null;
+        );
+        return allowlist.length ? allowlist : null;
       }
       return MajikSignature.getAllowlist(file, options);
     } catch (err) {
@@ -5021,24 +5020,28 @@ export class MajikSignatureClient extends MajikKeyClient<
     options?: { mimeType?: string },
   ): Promise<Awaited<ReturnType<typeof MajikSignature.canSign>>> {
     try {
-      const v2Envelope = await this.getV2Envelope(file, options);
-      if (v2Envelope) {
-        if (v2Envelope.isSealed) {
-          return { permitted: false, reason: "The V2 envelope is sealed" };
+      const v3Envelope = await this.getV3Envelope(file, options);
+      if (v3Envelope) {
+        if (v3Envelope.isSealed) {
+          return { permitted: false, reason: "The V3 envelope is sealed" };
         }
-        const signer = MajikSignatureCore.expectedSignerFromKeyV2(key);
+        const signer = MajikSignatureCore.expectedSignerFromKey(key);
         try {
-          v2Envelope.assertPolicyAllows(
-            signer.signerId,
-            signer.keys,
-            signer.keys.map((entry) => entry.id),
-          );
+          v3Envelope.assertCanSign(signer, signer.keys.map((entry) => entry.id));
           return { permitted: true };
         } catch (error) {
-          return {
-            permitted: false,
-            reason: error instanceof Error ? error.message : String(error),
-          };
+          return { permitted: false, reason: error instanceof Error ? error.message : String(error) };
+        }
+      }
+      const v2Envelope = await this.getV2Envelope(file, options);
+      if (v2Envelope) {
+        if (v2Envelope.isSealed) return { permitted: false, reason: "The V2 envelope is sealed" };
+        const signer = MajikSignatureCore.expectedSignerFromKeyV2(key);
+        try {
+          v2Envelope.assertPolicyAllows(signer.signerId, signer.keys, signer.keys.map((entry) => entry.id));
+          return { permitted: true };
+        } catch (error) {
+          return { permitted: false, reason: error instanceof Error ? error.message : String(error) };
         }
       }
       return MajikSignature.canSign(file, key, options);
@@ -5054,12 +5057,13 @@ export class MajikSignatureClient extends MajikKeyClient<
     options?: { mimeType?: string },
   ): Promise<boolean> {
     try {
+      const v3Envelope = await this.getV3Envelope(file, options);
+      if (v3Envelope) {
+        return v3Envelope.policy.signers.mode === "allowlist" || v3Envelope.signatures.length > 1;
+      }
       const v2Envelope = await this.getV2Envelope(file, options);
       if (v2Envelope) {
-        return (
-          v2Envelope.policy?.signers.mode === "allowlist" ||
-          v2Envelope.signatures.length > 1
-        );
+        return v2Envelope.policy?.signers.mode === "allowlist" || v2Envelope.signatures.length > 1;
       }
       return MajikSignature.isMultiSig(file, options);
     } catch (err) {
@@ -5076,14 +5080,16 @@ export class MajikSignatureClient extends MajikKeyClient<
     file: FileLike,
     options?: { mimeType?: string },
     filter: SignatoriesFilter = "all",
-  ): Promise<SignatoriesResult | null> {
+  ): Promise<SignatoriesResult | V3SignatoriesResult | null> {
     try {
+      const v3Signatories = await this.getV3Signatories(file, options, filter);
+      if (v3Signatories) return v3Signatories;
+      const v3Envelope = await this.getV3Envelope(file, options);
+      if (v3Envelope) return null;
       const v2Envelope = await this.getV2Envelope(file, options);
       if (v2Envelope) {
         if (!v2Envelope.allowlist) return null;
-        const signedById = new Map(
-          v2Envelope.signatures.map((signature) => [signature.signerId, signature]),
-        );
+        const signedById = new Map(v2Envelope.signatures.map((signature) => [signature.signerId, signature]));
         const all: SignatoryInfo[] = v2Envelope.allowlist.map((signer) => {
           const legacySigner = this._asLegacyExpectedSigner(signer);
           const signed = signedById.get(signer.signerId);
@@ -5097,11 +5103,7 @@ export class MajikSignatureClient extends MajikKeyClient<
         });
         const signed = all.filter((entry) => entry.hasSigned);
         const pending = all.filter((entry) => !entry.hasSigned);
-        return {
-          all: filter === "signed" ? signed : filter === "pending" ? pending : all,
-          signed,
-          pending,
-        };
+        return { all: filter === "signed" ? signed : filter === "pending" ? pending : all, signed, pending };
       }
       return MajikSignature.getSignatories(file, options, filter);
     } catch (err) {
@@ -5127,15 +5129,34 @@ export class MajikSignatureClient extends MajikKeyClient<
   async getAllSignatories(
     file: FileLike,
     options?: { mimeType?: string },
-  ): Promise<SignatoriesResult | null> {
+  ): Promise<SignatoriesResult | V3SignatoriesResult | null> {
     try {
+      const v3Envelope = await this.getV3Envelope(file, options);
+      if (v3Envelope) {
+        const info = await this.getV3EnvelopeInfo(file, options);
+        if (!info) return null;
+        if (info.signatories) return info.signatories;
+        const signed = info.allowlist ?? v3Envelope.signatures.map((signature) => ({
+          signerId: signature.signerId,
+          keys: signature.keys.map((entry) => ({ id: entry.id, publicKey: entry.publicKey })),
+        }));
+        const all: V3SignatoryInfo[] = signed.map((participant) => {
+          const record = v3Envelope.signatures.find((entry) => entry.signerId === participant.signerId);
+          return {
+            signerId: participant.signerId,
+            keys: participant.keys,
+            algorithms: record?.algorithms ?? participant.keys.map((entry) => entry.id),
+            hasSigned: !!record,
+            ...(record ? { signedAt: record.timestamp } : {}),
+          };
+        });
+        const signedEntries = all.filter((entry) => entry.hasSigned);
+        return { all, signed: signedEntries, pending: all.filter((entry) => !entry.hasSigned) };
+      }
       const v2Envelope = await this.getV2Envelope(file, options);
       if (v2Envelope) {
-        const participants = v2Envelope.allowlist ??
-          v2Envelope.signatures.map((signature) => signature.extractPublicKeys());
-        const signedById = new Map(
-          v2Envelope.signatures.map((signature) => [signature.signerId, signature]),
-        );
+        const participants = v2Envelope.allowlist ?? v2Envelope.signatures.map((signature) => signature.extractPublicKeys());
+        const signedById = new Map(v2Envelope.signatures.map((signature) => [signature.signerId, signature]));
         const all: SignatoryInfo[] = participants.map((signer) => {
           const legacySigner = this._asLegacyExpectedSigner(signer);
           const signed = signedById.get(signer.signerId);
@@ -5161,16 +5182,16 @@ export class MajikSignatureClient extends MajikKeyClient<
   async getIssuer(
     file: FileLike,
     options?: { mimeType?: string },
-  ): Promise<SignatoryInfo | null> {
+  ): Promise<SignatoryInfo | V3SignatoryInfo | null> {
     try {
+      const v3Info = await this.getV3EnvelopeInfo(file, options);
+      if (v3Info) return v3Info.issuer;
       const v2Envelope = await this.getV2Envelope(file, options);
       if (v2Envelope) {
-        const issuerId =
-          v2Envelope.policy?.issuerSignerId ?? v2Envelope.signatures[0]?.signerId;
+        const issuerId = v2Envelope.policy?.issuerSignerId ?? v2Envelope.signatures[0]?.signerId;
         if (!issuerId) return null;
         const signature = v2Envelope.signatures.find((entry) => entry.signerId === issuerId);
-        const signer = v2Envelope.allowlist?.find((entry) => entry.signerId === issuerId) ??
-          signature?.extractPublicKeys();
+        const signer = v2Envelope.allowlist?.find((entry) => entry.signerId === issuerId) ?? signature?.extractPublicKeys();
         if (!signer) return null;
         const legacySigner = this._asLegacyExpectedSigner(signer);
         return {
@@ -5191,32 +5212,28 @@ export class MajikSignatureClient extends MajikKeyClient<
   async getEnvelopeInfo(
     file: FileLike,
     options?: { mimeType?: string },
-  ): Promise<EnvelopeInfo | null> {
+  ): Promise<EnvelopeInfo | V3EnvelopeInfo | null> {
     try {
+      const v3Info = await this.getV3EnvelopeInfo(file, options);
+      if (v3Info) return v3Info;
       const v2Envelope = await this.getV2Envelope(file, options);
       if (v2Envelope) {
         const allowlist = v2Envelope.allowlist
           ? v2Envelope.allowlist.map((signer) => this._asLegacyExpectedSigner(signer))
           : null;
-        const signatories = await this.getAllSignatories(file, options);
-        const issuer = await this.getIssuer(file, options);
+        const signatories = await this.getAllSignatories(file, options) as SignatoriesResult | null;
+        const issuer = await this.getIssuer(file, options) as SignatoryInfo | null;
         const seal = v2Envelope.getSealInfo();
         const sealHash = seal?.hash?.toJSON();
         return {
-          isMultiSig:
-            v2Envelope.policy?.signers.mode === "allowlist",
-          hasMultipleSignatories:
-            (allowlist?.length ?? 0) > 1 || v2Envelope.signatures.length > 1,
+          isMultiSig: v2Envelope.policy?.signers.mode === "allowlist",
+          hasMultipleSignatories: (allowlist?.length ?? 0) > 1 || v2Envelope.signatures.length > 1,
           isSealed: v2Envelope.isSealed,
-          ...(seal && sealHash
-            ? {
-                sealInfo: {
-                  sealHash: `${sealHash.alg}:${sealHash.hash}`,
-                  sealTimestamp: seal.timestamp!,
-                  sealedBy: seal.sealedBy!,
-                },
-              }
-            : {}),
+          ...(seal && sealHash ? { sealInfo: {
+            sealHash: `${sealHash.alg}:${sealHash.hash}`,
+            sealTimestamp: seal.timestamp!,
+            sealedBy: seal.sealedBy!,
+          } } : {}),
           issuer,
           signatories,
           allowlist,
