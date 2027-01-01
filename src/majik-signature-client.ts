@@ -145,7 +145,7 @@ import {
   verifySigningOrderV3,
   createChainAnchorRequestV3,
   verifyChainAnchorV3,
-} from "./core/signature/v3-capabilities";
+} from "./core/signature/v3-capabilities.js";
 import type {
   ClientRevisionChainBuildInputV3,
   ClientRevisionChainVerifyInputV3,
@@ -156,8 +156,8 @@ import type {
   ClientChainAnchorRequestV3,
   ClientChainAnchorVerifyInputV3,
   ClientChainAnchorVerificationV3,
-} from "./core/signature/v3-capabilities";
-import { arrayToBase64, base64ToUint8Array } from "./core/utils/utilities";
+} from "./core/signature/v3-capabilities.js";
+import { arrayToBase64, base64ToUint8Array } from "./core/utils/utilities.js";
 import {
   isV2SignatureRecord,
   isV3SignatureRecord,
@@ -166,19 +166,19 @@ import {
   historyDigestMetadata,
   parseSignatureRecordCBOR,
   getSignatureProtocolVersion as getSignatureProtocolVersionFromRecord,
-} from "./core/signature/protocol";
+} from "./core/signature/protocol.js";
 import type {
   ClientSignatureRecord,
   ClientSignatureJSON,
-} from "./core/signature/protocol";
+} from "./core/signature/protocol.js";
 
-import { AppBackUpData, MAJIK_API_RESPONSE } from "./core/types";
+import { AppBackUpData, MAJIK_API_RESPONSE } from "./core/types.js";
 
 import {
   MajikContactManager,
   MajikContactManagerAdapters,
-} from "./core/contacts/majik-contact-manager";
-import { MajikContactManagerJSON } from "./core/contacts/types";
+} from "./core/contacts/majik-contact-manager.js";
+import { MajikContactManagerJSON } from "./core/contacts/types.js";
 import {
   MajikContact,
   MajikContactGroup,
@@ -187,52 +187,52 @@ import {
   SerializedMajikContactV1,
   SerializedMajikContactV2,
 } from "@majikah/majik-contact";
-import { ClientStateManager } from "./core/client-state-manager";
+import { ClientStateManager } from "./core/client-state-manager.js";
 import {
   ClientStateStorageAdapter,
   InMemoryClientStateAdapter,
   InMemoryStampstoreAdapter,
   MajikSignatureStampStorageAdapter,
   UserAppPreferences,
-} from "./core/storage";
+} from "./core/storage/index.js";
 import { MajikCompressedJSON } from "@majikah/majik-cjson";
-import { prependMagic, readBackupBlob } from "./core/backup/utils";
+import { prependMagic, readBackupBlob } from "./core/backup/utils.js";
 import {
   MAJIK_SIGNATURE_BACKUP_MAGIC,
   MAJIK_SIGNATURE_BACKUP_MAGIC_SIZE,
-} from "./core/backup/constants";
-import { AppDataSnapshot, ContactManagerSnapshot } from "./core/backup/types";
-import { MajikSignatureStampManager } from "./core/stamp/majik-signature-stamp-manager";
+} from "./core/backup/constants.js";
+import { AppDataSnapshot, ContactManagerSnapshot } from "./core/backup/types.js";
+import { MajikSignatureStampManager } from "./core/stamp/majik-signature-stamp-manager.js";
 import { MajikFileIdentity } from "@majikah/majik-file";
 import {
   MajikSignatureStamp,
   MajikSignatureStampJSON,
   StampAssetKind,
-} from "./core/stamp/majik-signature-stamp";
+} from "./core/stamp/majik-signature-stamp.js";
 import {
   MajikKeyClient,
   MajikKeyClientBaseEvents,
   MajikKeyClientConfig,
 } from "@majikah/majik-key-client";
-import { HistoryLogManager } from "./core/log/history-log-manager";
-import { UserActivityLogManager } from "./core/log/user-activity-log-manager";
-import { HistoryLogStorageAdapter } from "./core/storage/logs/history/_types";
-import { UserActivityLogStorageAdapter } from "./core/storage/logs/user-activity/_types";
+import { HistoryLogManager } from "./core/log/history-log-manager.js";
+import { UserActivityLogManager } from "./core/log/user-activity-log-manager.js";
+import { HistoryLogStorageAdapter } from "./core/storage/logs/history/_types.js";
+import { UserActivityLogStorageAdapter } from "./core/storage/logs/user-activity/_types.js";
 import {
   CreateHistoryLogOptions,
   HistoryLog,
-} from "./core/log/core/history-log";
+} from "./core/log/core/history-log.js";
 import {
   CreateUserActivityLogOptions,
   UserActivityLog,
-} from "./core/log/core/user-activity-log";
+} from "./core/log/core/user-activity-log.js";
 import {
   AuditActions,
   HistorySource,
   HistorySources,
   HistoryStatuses,
   HistoryTypes,
-} from "./core/log/core/enums";
+} from "./core/log/core/enums.js";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -315,9 +315,9 @@ export interface SignResult {
   signerId: string;
   /** Stable content digest protected by the signature. */
   contentHash: string;
-  /** Digest algorithm for V2 signatures. Undefined for legacy V1 records. */
+  /** Digest algorithm for V2/V3 signatures. Undefined for legacy V1 records. */
   contentHashAlgorithm?: HashAlgorithmId;
-  /** Algorithm-tagged V2 digest. Undefined for legacy V1 records. */
+  /** Algorithm-tagged V2/V3 digest. Undefined for legacy V1 records. */
   contentHashEntry?: MajikHashJSON;
   /** Timestamp associated with the signature. */
   timestamp: string;
@@ -334,7 +334,7 @@ export interface VerifyResult extends VerificationResult {
   contentHashAlgorithm?: HashAlgorithmId;
   /** Full algorithm-tagged V2 digest. */
   contentHashEntry?: MajikHashJSON;
-  /** Algorithms used by the V2 record. */
+  /** Algorithms used by V2/V3 signature records. */
   algorithms?: readonly KeyId[];
   /** Whether verification used caller-resolved keys or keys embedded in the record. */
   keySource?: "caller" | "embedded";
@@ -2038,9 +2038,9 @@ export class MajikSignatureClient extends MajikKeyClient<
   }
 
   /**
-   * Sign multiple files with one account unlock. This client-level fan-out is
-   * V2 by default; it does not use or emulate the core SDK's V2 MJKSMAP batch
-   * protocol. Select protocolVersion: 1 only for legacy V1 file records.
+   * Sign multiple files with one account unlock. This client-level fan-out
+   * defaults to V3 and returns one result per file; it does not create an
+   * MJKSMAP manifest. Select protocolVersion: 1 or 2 only for legacy records.
    */
   async batchSignFiles(
     files: Array<{
@@ -3147,6 +3147,7 @@ export class MajikSignatureClient extends MajikKeyClient<
             maxTimestampFutureSkewMs: options?.maxTimestampFutureSkewMs,
             algorithmPolicyProvider: options?.algorithmPolicyProvider,
             requireTrustedSigners: options?.requireTrustedSigners,
+            allowEmbeddedSigners: options?.allowEmbeddedSigners,
             requireTrustedSealer: options?.requireTrustedSealer,
             requiredSigners: options?.requiredSigners,
             quorum: options?.quorum,
@@ -3484,6 +3485,7 @@ export class MajikSignatureClient extends MajikKeyClient<
             maxTimestampFutureSkewMs: options?.maxTimestampFutureSkewMs,
             algorithmPolicyProvider: options?.algorithmPolicyProvider,
             requireTrustedSigners: options?.requireTrustedSigners,
+            allowEmbeddedSigners: options?.allowEmbeddedSigners,
             requireTrustedSealer: options?.requireTrustedSealer,
             requiredSigners: options?.requiredSigners,
             quorum: options?.quorum,
@@ -3570,21 +3572,13 @@ export class MajikSignatureClient extends MajikKeyClient<
 
       if (explicitV2 || (options?.protocolVersion !== 1 &&
         (envelope instanceof Blob || envelope instanceof Uint8Array || envelope instanceof ArrayBuffer))) {
-        try {
-          const parsedEnvelope =
-            envelope instanceof MajikSignatureEnvelopeV2
-              ? envelope
-              : envelope instanceof Blob ||
-                  envelope instanceof Uint8Array ||
-                  envelope instanceof ArrayBuffer
-                ? await MajikSignatureEnvelopeV2.fromMJKSIG(envelope)
-                : MajikSignatureEnvelopeV2.fromJSON(envelope);
-          v2Envelope = this._hasV2PayloadSignature(parsedEnvelope)
-            ? parsedEnvelope
-            : undefined;
-        } catch (error) {
-          if (explicitV2) throw error;
-        }
+        // Inspect the detached container's declared version before parsing.
+        // A V2 MJKSIG payload is parsed strictly; malformed V2 data must never
+        // fall through to the V1 parser merely because its V2 decoder failed.
+        const parsedEnvelope = (await this._getV2DetachedEnvelope(envelope)) ?? undefined;
+        v2Envelope = this._hasV2PayloadSignature(parsedEnvelope)
+          ? parsedEnvelope
+          : undefined;
       }
 
       if (v2Envelope) {
@@ -4595,8 +4589,10 @@ export class MajikSignatureClient extends MajikKeyClient<
   }
 
   /**
-   * Re-sign a file blob — strips any existing embedded signature, signs
-   * with the active (or specified) account, and returns the newly signed blob.
+   * Re-sign a V3 file by stripping the prior signature and creating a fresh
+   * V3 envelope. Existing signer-admission, algorithm, required-signer, and
+   * quorum policy rules are retained unless the caller supplies replacements;
+   * the previous signature sequence is not continued as a co-sign chain.
    *
    * @example
    *     const { blob } = await majik.resignFile(oldSignedPdf);
@@ -4641,19 +4637,32 @@ export class MajikSignatureClient extends MajikKeyClient<
 
     const envelope = await this.getV3Envelope(file, { mimeType: options?.mimeType });
     if (!envelope) return this.signFile(file, { ...options, protocolVersion: 3 });
-    const { seal: _seal, ...unsignedEnvelope } = envelope.toJSON();
-    const resetEnvelope = MajikSignatureEnvelopeV3.fromJSON({
-      ...unsignedEnvelope,
-      alg: [],
-      signatures: [],
-    });
+
+    // A V3 co-sign operation must extend a complete authenticated signing
+    // chain. Re-signing is a new signing operation, not a continuation of the
+    // previous envelope, so retain its policy constraints but start a fresh
+    // envelope with the selected signer as the new issuer.
+    const previousPolicy = envelope.policy;
+    const inheritedPolicy: EnvelopePolicyOptionsV3 = {
+      signers: previousPolicy.signers,
+      algorithms: previousPolicy.algorithms,
+      ...(previousPolicy.requiredSigners !== undefined
+        ? { requiredSigners: previousPolicy.requiredSigners }
+        : {}),
+      ...(previousPolicy.quorum !== undefined
+        ? { quorum: previousPolicy.quorum }
+        : {}),
+    };
     const unsignedFile = await this.stripSignature(file, {
       mimeType: options?.mimeType,
     });
     return this.signFile(unsignedFile, {
       ...options,
       protocolVersion: 3,
-      existingEnvelope: resetEnvelope,
+      algorithms: options?.algorithms ?? previousPolicy.issuerAlgorithms,
+      ...(!options?.policy && !options?.expectedSigners?.length
+        ? { policy: inheritedPolicy }
+        : {}),
     });
   }
 
@@ -6005,10 +6014,6 @@ export class MajikSignatureClient extends MajikKeyClient<
   }
 
   /**
-   * Sign detached files into a schema-v2 MJKSMAP or individual MJKSIG
-   * sidecars. Select protocolVersion: 1 for legacy V1 output.
-   */
-  /**
    * Sign detached files into an authenticated V3 MJKSMAP by default.
    * V1/V2 batch layouts remain available through explicit protocol selection.
    */
@@ -7349,6 +7354,83 @@ export class MajikSignatureClient extends MajikKeyClient<
     return result;
   }
 
+  /**
+   * Sign one detached file in a legacy V1 SignRoom session.
+   *
+   * @remarks
+   * V1 session support is detached-only in the core SDK. The caller remains
+   * responsible for obtaining authoritative context and consuming its
+   * one-time challenge through the session service.
+   */
+  async signSessionFileV1(
+    file: FileLike,
+    options: Parameters<typeof MajikSignature.signSessionFile>[2] & {
+      accountId?: string;
+      saveHistory?: boolean;
+    },
+    source: HistorySource = HistorySources.SYSTEM,
+  ): Promise<Awaited<ReturnType<typeof MajikSignature.signSessionFile>>> {
+    return this._withSigningKey(options.accountId, "signSessionFileV1", async (key) => {
+      const { accountId: _accountId, saveHistory, ...signingOptions } = options;
+      const result = await MajikSignature.signSessionFile(file, key, signingOptions);
+      const digest = result.signature.toJSON().contentHash;
+      const evidenceBytes = new Uint8Array(await result.mjksig.arrayBuffer());
+      this._recordHistory(key.fingerprint, {
+        reference_id: digest,
+        historyType: HistoryTypes.SIGN,
+        status: HistoryStatuses.SUCCESS,
+        source,
+        operation: {
+          digest,
+          detached: true,
+          sealed: false,
+          tsa: result.signature.hasTSA,
+        },
+        signerCount: result.envelope.signatures.length,
+        data: saveHistory === false ? undefined : evidenceBytes,
+        identity: this._identityFromKey(key),
+      }).catch((err) => console.warn(err));
+      this._emit("sign", {
+        signerId: result.signature.signerId,
+        timestamp: result.signature.timestamp,
+        protocolVersion: 1,
+        contentHash: digest,
+      });
+      return result;
+    });
+  }
+
+  /**
+   * Verify a detached V1 SignRoom file using authoritative session contexts
+   * and trusted public keys for every participant.
+   */
+  async verifySessionFileV1(
+    file: FileLike,
+    envelope: Parameters<typeof MajikSignature.verifySessionFile>[1],
+    options: Parameters<typeof MajikSignature.verifySessionFile>[2],
+    source: HistorySource = HistorySources.SYSTEM,
+  ): Promise<Awaited<ReturnType<typeof MajikSignature.verifySessionFile>>> {
+    const result = await MajikSignature.verifySessionFile(file, envelope, options);
+    const first = result.results[0];
+    if (first?.contentHash) {
+      this._recordHistory(this.getActiveAccountKey()?.fingerprint, {
+        reference_id: first.contentHash,
+        historyType: HistoryTypes.VERIFY,
+        status: result.valid ? HistoryStatuses.SUCCESS : HistoryStatuses.FAILED,
+        source,
+        operation: {
+          digest: first.contentHash,
+          detached: true,
+          sealed: false,
+          tsa: result.tsaResults.some((item) => item.present),
+        },
+        valid: result.valid,
+      }).catch((err) => console.warn(err));
+    }
+    this._emit("verify", result);
+    return result;
+  }
+
   /** Explicit V2 detached SignRoom signing compatibility API. */
   async signSessionFileV2(
     file: FileLike,
@@ -7417,6 +7499,38 @@ export class MajikSignatureClient extends MajikKeyClient<
     }
     this._emit("verify", result);
     return result;
+  }
+
+  /**
+   * Issue a legacy V1 timestamp token using the selected account's signing key.
+   *
+   * @remarks
+   * V1 timestamps are retained for compatibility with historical records.
+   * The supplied TSA fingerprint must match the selected signing identity.
+   */
+  async signTSAV1(
+    request: Parameters<typeof MajikSignature.signTSA>[0],
+    tsa: { id: string; signerFingerprint: string },
+    options?: NonNullable<Parameters<typeof MajikSignature.signTSA>[3]> & {
+      accountId?: string;
+    },
+  ): Promise<MajikTimestamp> {
+    return this._withSigningKey(options?.accountId, "signTSAV1", async (key) => {
+      if (tsa.signerFingerprint !== key.fingerprint) {
+        throw new Error("TSA signerFingerprint must match the selected account");
+      }
+      return MajikSignature.signTSA(request, key, tsa, {
+        ...(options?.timestamp !== undefined ? { timestamp: options.timestamp } : {}),
+      });
+    });
+  }
+
+  /** Verify a V1 timestamp attached to a legacy signature record. */
+  verifyTSAV1(
+    signature: MajikSignature,
+    trustedTsaPublicKeys?: Parameters<MajikSignature["verifyTSA"]>[0],
+  ) {
+    return signature.verifyTSA(trustedTsaPublicKeys);
   }
 
   /** Issue a nonce-bound V3 timestamp token for a prepared V3 request. */
@@ -7499,6 +7613,244 @@ export class MajikSignatureClient extends MajikKeyClient<
     trustedTsaSigner?: ExpectedSignerV2,
   ) {
     return signature.verifyTSA(trustedTsaSigner);
+  }
+
+  // ── Explicit V1/V2 creation compatibility APIs ──────────────────────────
+
+  /**
+   * Create a raw-content V1 signature without exposing a protocol selector.
+   *
+   * @remarks
+   * The unsuffixed {@link sign} method remains V3-first. This helper pins the
+   * legacy wire version and rejects any unexpected result-version drift.
+   */
+  async signV1(
+    content: Uint8Array | string,
+    options?: Omit<ClientSignOptions, "protocolVersion">,
+    accountId?: string,
+    source: HistorySource = HistorySources.SYSTEM,
+  ): Promise<SignResult & { signature: MajikSignature }> {
+    const result = await this.sign(content, { ...options, protocolVersion: 1 }, accountId, source);
+    if (!(result.signature instanceof MajikSignature)) {
+      throw new TypeError("The V1 signing path returned a non-V1 signature record");
+    }
+    return { ...result, signature: result.signature };
+  }
+
+  /**
+   * Create a raw-content V2 signature without exposing a protocol selector.
+   *
+   * @remarks
+   * The unsuffixed {@link sign} method remains V3-first. This helper pins the
+   * algorithm-agile V2 wire version.
+   */
+  async signV2(
+    content: Uint8Array | string,
+    options?: Omit<ClientSignOptions, "protocolVersion">,
+    accountId?: string,
+    source: HistorySource = HistorySources.SYSTEM,
+  ): Promise<SignResult & { signature: MajikSignatureRecordV2 }> {
+    const result = await this.sign(content, { ...options, protocolVersion: 2 }, accountId, source);
+    if (!(result.signature instanceof MajikSignatureRecordV2)) {
+      throw new TypeError("The V2 signing path returned a non-V2 signature record");
+    }
+    return { ...result, signature: result.signature };
+  }
+
+  /** Serialize a V1 raw-content signature using the historical transport form. */
+  async signAndSerializeV1(
+    content: Uint8Array | string,
+    options?: Omit<ClientSignOptions, "protocolVersion">,
+    accountId?: string,
+  ): Promise<string> {
+    return this.signAndSerialize(content, { ...options, protocolVersion: 1 }, accountId);
+  }
+
+  /** Serialize a V2 raw-content signature using the V2 transport form. */
+  async signAndSerializeV2(
+    content: Uint8Array | string,
+    options?: Omit<ClientSignOptions, "protocolVersion">,
+    accountId?: string,
+  ): Promise<string> {
+    return this.signAndSerialize(content, { ...options, protocolVersion: 2 }, accountId);
+  }
+
+  /** Return the exact historical V1 JSON signature representation. */
+  async signToJSONV1(
+    content: Uint8Array | string,
+    options?: Omit<ClientSignOptions, "protocolVersion">,
+    accountId?: string,
+  ): Promise<MajikSignatureJSON> {
+    const result = await this.signV1(content, options, accountId);
+    return result.signature.toJSON();
+  }
+
+  /** Return the exact V2 JSON signature representation. */
+  async signToJSONV2(
+    content: Uint8Array | string,
+    options?: Omit<ClientSignOptions, "protocolVersion">,
+    accountId?: string,
+  ): Promise<MajikSignatureV2JSON> {
+    const result = await this.signV2(content, options, accountId);
+    return result.signature.toJSON();
+  }
+
+  /** Create and return a legacy V1 raw-content signature record. */
+  async signContentV1(
+    content: Uint8Array | string,
+    options?: Omit<NonNullable<Parameters<MajikSignatureClient["signContent"]>[1]>, "protocolVersion">,
+    source: HistorySource = HistorySources.SYSTEM,
+  ): Promise<MajikSignature> {
+    const signature = await this.signContent(content, { ...options, protocolVersion: 1 }, source);
+    if (!(signature instanceof MajikSignature)) {
+      throw new TypeError("The V1 content-signing path returned a non-V1 signature record");
+    }
+    return signature;
+  }
+
+  /** Create and return an algorithm-agile V2 raw-content signature record. */
+  async signContentV2(
+    content: Uint8Array | string,
+    options?: Omit<NonNullable<Parameters<MajikSignatureClient["signContent"]>[1]>, "protocolVersion">,
+    source: HistorySource = HistorySources.SYSTEM,
+  ): Promise<MajikSignatureRecordV2> {
+    const signature = await this.signContent(content, { ...options, protocolVersion: 2 }, source);
+    if (!(signature instanceof MajikSignatureRecordV2)) {
+      throw new TypeError("The V2 content-signing path returned a non-V2 signature record");
+    }
+    return signature;
+  }
+
+  /** Create an embedded V1 signed file using the historical file container. */
+  async signFileV1(
+    file: FileLike,
+    options?: Omit<NonNullable<Parameters<MajikSignatureClient["signFile"]>[1]>, "protocolVersion">,
+    source: HistorySource = HistorySources.SYSTEM,
+  ): Promise<Awaited<ReturnType<typeof MajikSignature.signFile>>> {
+    const result = await this.signFile(file, { ...options, protocolVersion: 1 }, source);
+    if (result.signature.version !== 1) {
+      throw new TypeError("The V1 file-signing path returned a non-V1 signature record");
+    }
+    return result as Awaited<ReturnType<typeof MajikSignature.signFile>>;
+  }
+
+  /** Create an embedded V2 signed file using the V2 envelope contract. */
+  async signFileV2(
+    file: FileLike,
+    options?: Omit<NonNullable<Parameters<MajikSignatureClient["signFile"]>[1]>, "protocolVersion">,
+    source: HistorySource = HistorySources.SYSTEM,
+  ): Promise<SignFileV2Result> {
+    const result = await this.signFile(file, { ...options, protocolVersion: 2 }, source);
+    if (result.signature.version !== 2) {
+      throw new TypeError("The V2 file-signing path returned a non-V2 signature record");
+    }
+    return result as SignFileV2Result;
+  }
+
+  /** Create a detached V1 signature sidecar using the historical MJKSIG format. */
+  async signFileDetachedV1(
+    file: FileLike,
+    options?: Omit<NonNullable<Parameters<MajikSignatureClient["signFileDetached"]>[1]>, "protocolVersion">,
+    source: HistorySource = HistorySources.SYSTEM,
+  ): Promise<Awaited<ReturnType<typeof MajikSignature.signFileDetached>>> {
+    const result = await this.signFileDetached(file, { ...options, protocolVersion: 1 }, source);
+    if (result.signature.version !== 1) {
+      throw new TypeError("The V1 detached-signing path returned a non-V1 signature record");
+    }
+    return result as Awaited<ReturnType<typeof MajikSignature.signFileDetached>>;
+  }
+
+  /** Create a detached V2 signature sidecar with a versioned V2 envelope. */
+  async signFileDetachedV2(
+    file: FileLike,
+    options?: Omit<NonNullable<Parameters<MajikSignatureClient["signFileDetached"]>[1]>, "protocolVersion">,
+    source: HistorySource = HistorySources.SYSTEM,
+  ): Promise<SignFileDetachedV2Result> {
+    const result = await this.signFileDetached(file, { ...options, protocolVersion: 2 }, source);
+    if (result.signature.version !== 2) {
+      throw new TypeError("The V2 detached-signing path returned a non-V2 signature record");
+    }
+    return result as SignFileDetachedV2Result;
+  }
+
+  /** Seal a file using the historical V1 sealing implementation. */
+  async sealV1(
+    file: FileLike,
+    options?: Omit<NonNullable<Parameters<MajikSignatureClient["seal"]>[1]>, "protocolVersion">,
+    source: HistorySource = HistorySources.SYSTEM,
+  ): Promise<Awaited<ReturnType<MajikSignatureClient["seal"]>>> {
+    return this.seal(file, { ...options, protocolVersion: 1 }, source);
+  }
+
+  /** Seal a file using the algorithm-agile V2 envelope implementation. */
+  async sealV2(
+    file: FileLike,
+    options?: Omit<NonNullable<Parameters<MajikSignatureClient["seal"]>[1]>, "protocolVersion">,
+    source: HistorySource = HistorySources.SYSTEM,
+  ): Promise<Awaited<ReturnType<MajikSignatureClient["seal"]>>> {
+    return this.seal(file, { ...options, protocolVersion: 2 }, source);
+  }
+
+  /** Fan out embedded V1 file signatures while unlocking the account only once. */
+  async batchSignFilesV1(
+    files: Parameters<MajikSignatureClient["batchSignFiles"]>[0],
+    options?: Omit<NonNullable<Parameters<MajikSignatureClient["batchSignFiles"]>[1]>, "protocolVersion">,
+    source: HistorySource = HistorySources.SYSTEM,
+  ): Promise<Awaited<ReturnType<MajikSignatureClient["batchSignFiles"]>>> {
+    return this.batchSignFiles(files, { ...options, protocolVersion: 1 }, source);
+  }
+
+  /** Fan out embedded V2 file signatures while unlocking the account only once. */
+  async batchSignFilesV2(
+    files: Parameters<MajikSignatureClient["batchSignFiles"]>[0],
+    options?: Omit<NonNullable<Parameters<MajikSignatureClient["batchSignFiles"]>[1]>, "protocolVersion">,
+    source: HistorySource = HistorySources.SYSTEM,
+  ): Promise<Awaited<ReturnType<MajikSignatureClient["batchSignFiles"]>>> {
+    return this.batchSignFiles(files, { ...options, protocolVersion: 2 }, source);
+  }
+
+  /** Create a detached V1 batch map or historical individual sidecars. */
+  async signBatchDetachedV1(
+    files: Parameters<MajikSignatureClient["signBatchDetached"]>[0],
+    options?: Omit<ClientBatchSignOptions, "protocolVersion">,
+    source: HistorySource = HistorySources.SYSTEM,
+  ): Promise<Awaited<ReturnType<typeof MajikSignature.signBatchDetached>>> {
+    const result = await this.signBatchDetached(files, { ...options, protocolVersion: 1 }, source);
+    if ("manifest" in result) throw new TypeError("The V1 batch path returned a non-V1 manifest");
+    return result as Awaited<ReturnType<typeof MajikSignature.signBatchDetached>>;
+  }
+
+  /** Create a detached V2 batch map or separate V2 MJKSIG sidecars. */
+  async signBatchDetachedV2(
+    files: Parameters<MajikSignatureClient["signBatchDetached"]>[0],
+    options?: Omit<ClientBatchSignOptions, "protocolVersion">,
+    source: HistorySource = HistorySources.SYSTEM,
+  ): Promise<BatchSignResultV2> {
+    const result = await this.signBatchDetached(files, { ...options, protocolVersion: 2 }, source);
+    if ("manifest" in result) throw new TypeError("The V2 batch path returned a non-V2 manifest");
+    return result as BatchSignResultV2;
+  }
+
+  /** Stream a V1 detached batch without changing the historical output schema. */
+  async signBatchDetachedStreamV1(
+    files: Parameters<MajikSignatureClient["signBatchDetachedStream"]>[0],
+    options?: Omit<ClientBatchStreamingOptions, "protocolVersion">,
+    source: HistorySource = HistorySources.SYSTEM,
+  ): Promise<Awaited<ReturnType<typeof MajikSignature.signBatchDetachedStream>>> {
+    const result = await this.signBatchDetachedStream(files, { ...options, protocolVersion: 1 }, source);
+    if ("manifest" in result) throw new TypeError("The V1 stream path returned a non-V1 manifest");
+    return result as Awaited<ReturnType<typeof MajikSignature.signBatchDetachedStream>>;
+  }
+
+  /** Stream a V2 detached batch while retaining V2 manifest and sidecar formats. */
+  async signBatchDetachedStreamV2(
+    files: Parameters<MajikSignatureClient["signBatchDetachedStream"]>[0],
+    options?: Omit<ClientBatchStreamingOptions, "protocolVersion">,
+    source: HistorySource = HistorySources.SYSTEM,
+  ): Promise<Awaited<ReturnType<typeof MajikSignatureCore.signBatchDetachedStreamV2>>> {
+    const result = await this.signBatchDetachedStream(files, { ...options, protocolVersion: 2 }, source);
+    if ("manifest" in result) throw new TypeError("The V2 stream path returned a non-V2 manifest");
+    return result as Awaited<ReturnType<typeof MajikSignatureCore.signBatchDetachedStreamV2>>;
   }
 
   /** Build the authenticated V3 revision-chain hash for versionChainHash. */

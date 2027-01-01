@@ -9,10 +9,10 @@ import {
   MajikContactGroupMeta,
   SYSTEM_GROUP_IDS,
 } from "@majikah/majik-contact";
-import { MajikContactDirectory } from "./majik-contact-directory";
-import { MAJIK_API_RESPONSE } from "../types";
-import { MajikContactGroupManagerError } from "./errors";
-import { MajikContactGroupManagerData } from "./types";
+import { MajikContactDirectory } from "./majik-contact-directory.js";
+import { MAJIK_API_RESPONSE } from "../types.js";
+import { MajikContactGroupManagerError } from "./errors.js";
+import { MajikContactGroupManagerData } from "./types.js";
 
 /* -------------------------------
  * MajikContactGroupManager Class

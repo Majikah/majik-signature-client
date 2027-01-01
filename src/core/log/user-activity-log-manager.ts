@@ -1,17 +1,17 @@
 // src/log/user-activity-log-manager.ts
 
-import { UserActivityLogJSON } from "./core/types";
+import { UserActivityLogJSON } from "./core/types.js";
 
-import { BaseLogManager } from "./core/log-manager";
+import { BaseLogManager } from "./core/log-manager.js";
 
-import { StorageSource } from "../storage";
-import { IN_MEMORY_ADAPTER_USER_ACTIVITY_LOG } from "../storage/logs/user-activity/adapter-memory";
+import { StorageSource } from "../storage/index.js";
+import { IN_MEMORY_ADAPTER_USER_ACTIVITY_LOG } from "../storage/logs/user-activity/adapter-memory.js";
 import {
   CreateUserActivityLogOptions,
   UserActivityLog,
-} from "./core/user-activity-log";
-import { UserActivityLogStorageAdapter } from "../storage/logs/user-activity/_types";
-import { AuditAction } from "./core/enums";
+} from "./core/user-activity-log.js";
+import { UserActivityLogStorageAdapter } from "../storage/logs/user-activity/_types.js";
+import { AuditAction } from "./core/enums.js";
 
 export class UserActivityLogManager extends BaseLogManager<
   UserActivityLogJSON,

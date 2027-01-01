@@ -30,8 +30,8 @@ import {
   CLIENT_STATE_KEYS,
   ClientStateStorageAdapter,
   UserAppPreferences,
-} from "./storage/client-state/_types";
-import { InMemoryClientStateAdapter } from "./storage/client-state/adapter-memory";
+} from "./storage/client-state/_types.js";
+import { InMemoryClientStateAdapter } from "./storage/client-state/adapter-memory.js";
 
 // ---------------------------------------------------------------------------
 // ClientStateManager

@@ -1,6 +1,6 @@
-import { MajikContactManagerJSON } from "./contacts/types";
-import { MajikSignatureStampJSON } from "./stamp/majik-signature-stamp";
-import { UserAppPreferences } from "./storage";
+import { MajikContactManagerJSON } from "./contacts/types.js";
+import { MajikSignatureStampJSON } from "./stamp/majik-signature-stamp.js";
+import { UserAppPreferences } from "./storage/index.js";
 
 export interface MAJIK_API_RESPONSE {
   success: boolean;

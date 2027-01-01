@@ -9,13 +9,13 @@ import {
   MajikSignatureStampJSON,
   StampAssetKind,
   CreateStampOptions,
-} from "./majik-signature-stamp";
+} from "./majik-signature-stamp.js";
 
-import { StorageQuery } from "../storage/storage-adapter";
+import { StorageQuery } from "../storage/storage-adapter.js";
 import {
   InMemoryStampstoreAdapter,
   MajikSignatureStampStorageAdapter,
-} from "../storage";
+} from "../storage/index.js";
 import { MajikKey } from "@majikah/majik-key";
 
 class MajikSignatureStampManagerError extends Error {

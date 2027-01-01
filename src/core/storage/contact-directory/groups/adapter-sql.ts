@@ -1,7 +1,7 @@
 import { SerializedMajikContactGroup } from "@majikah/majik-contact";
-import { MajikContactGroupStorageAdapter } from "./_types";
-import { SQLiteDatabase } from "../../sql-db-manager";
-import { MAJIKAH_SQL_TABLES } from "../../sql-schema";
+import { MajikContactGroupStorageAdapter } from "./_types.js";
+import { SQLiteDatabase } from "../../sql-db-manager.js";
+import { MAJIKAH_SQL_TABLES } from "../../sql-schema.js";
 
 export class SQLiteContactGroupAdapter implements MajikContactGroupStorageAdapter {
   constructor(private db: SQLiteDatabase) {}

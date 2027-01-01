@@ -1,4 +1,4 @@
-import { arrayToBase64 } from "../../utils/utilities";
+import { arrayToBase64 } from "../../utils/utilities.js";
 import {
   LogTypes,
   HistoryTypes,
@@ -9,10 +9,10 @@ import {
   HistoryStatus,
   HistorySource,
   NotaryNetwork,
-} from "./enums";
-import { LogError } from "./error";
-import { BaseLog } from "./log-entry";
-import { HistoryLogJSON, SignatureOperation } from "./types";
+} from "./enums.js";
+import { LogError } from "./error.js";
+import { BaseLog } from "./log-entry.js";
+import { HistoryLogJSON, SignatureOperation } from "./types.js";
 import { MajikFileIdentity } from "@majikah/majik-file";
 
 // core/log/core/history-log.ts

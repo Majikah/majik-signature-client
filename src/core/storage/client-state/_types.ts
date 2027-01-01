@@ -12,7 +12,7 @@ import {
   BASE_CLIENT_STATE_KEYS,
   ClientStateEntry,
 } from "@majikah/majik-key-client";
-import { MajikStorageAdapter } from "../storage-adapter";
+import { MajikStorageAdapter } from "../storage-adapter.js";
 
 // ---------------------------------------------------------------------------
 // Well-known state keys

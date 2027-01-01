@@ -4,7 +4,7 @@
 
 ### V3-first core integration (Phases A–C)
 
-- Upgrade to `@majikah/majik-signature@^3.0.0` and align the direct Majik Key dependency to `^1.6.0`.
+- Upgrade to `@majikah/majik-signature@^3.0.1`, align `@majikah/majik-key@^1.6.0`, and upgrade the base `@majikah/majik-key-client` dependency to `^1.6.0`.
 - Make unsuffixed content, embedded/detached file, seal, batch/MJKSMAP, SignRoom session, and TSA creation APIs V3-first.
 - Extend record JSON/CBOR parsing and hash metadata to V1/V2/V3 while preserving version-specific wire records.
 - Route V1/V2 compatibility workflows through explicit legacy core APIs and never retry a declared-version failure under another protocol.
@@ -12,6 +12,19 @@
 - Add V3 signer/sealer/TSA expectations, contact-to-V3 signer adaptation, trust-provider and algorithm-policy options, timestamp trust, policy evaluation, and authenticated seal evidence.
 - Add client adapters for V3 revision-chain commitments, signed signing-order attestations, and seal-bound chain-anchor requests/evidence.
 - Add default-V3 and historical V1/V2 compatibility regressions; update API documentation for 3.0.0.
+
+### Explicit legacy compatibility and assurance (Phases D–E)
+
+- Add version-pinned V1/V2 wrappers for raw signing, record creation, JSON and transport serialization, embedded/detached files, seals, per-file batch fan-out, detached MJKSMAP/sidecar batches, and streaming batches.
+- Surface the supported legacy V1 detached SignRoom and TSA issuance/verification workflows as `signSessionFileV1()`, `verifySessionFileV1()`, `signTSAV1()`, and `verifyTSAV1()`.
+- Keep unsuffixed methods V3-first; explicit compatibility helpers pin their declared protocol internally and reject unexpected result-version drift where the result carries a version discriminator.
+- Make malformed V2 detached MJKSIG parsing strict by inspecting the declared container version before calling the V2 parser; do not retry malformed V2 sidecars through the V1 parser.
+- Add compatibility and security regressions for V1/V2 raw/file/batch/session/TSA creation, mixed-version map parsing, truncated sidecars/manifests, protocol-label substitution, trusted-key mismatch, revision-chain tampering, and chain-anchor evidence binding.
+- Add a clean-consumer packed npm artifact smoke test to the Node 22/24 CI matrix and document the explicit legacy API surface and trust boundaries.
+- Re-export the core SDK 3.0.1 `MajikSignatureOrderV3` class and its JSON/verification types from the client package root; add JSON/CBOR round-trip, client-adapter verification, and tampered-order regressions.
+- Keep the native Node ESM root-import follow-up open: key-client 1.6.0's source entry still contains an extensionless relative re-export, so the published artifact must be checked before claiming strict Node ESM compatibility.
+- Adapt V3 re-signing to core 3.0.1's authenticated predecessor-chain requirement: re-signing now starts a fresh envelope while retaining prior signer/algorithm and quorum constraints unless replaced.
+- Forward the explicit `allowEmbeddedSigners` compatibility opt-in through both embedded and detached V3 verification; caller-trusted signer verification remains the default.
 
 ### Breaking changes
 

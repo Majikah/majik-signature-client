@@ -1,11 +1,11 @@
-import { MAJIK_API_RESPONSE } from "../types";
+import { MAJIK_API_RESPONSE } from "../types.js";
 import {
   ContactKeyId,
   MajikContact,
   MajikContactData,
 } from "@majikah/majik-contact";
-import { MajikContactDirectoryError } from "./errors";
-import { MajikContactDirectoryData } from "./types";
+import { MajikContactDirectoryError } from "./errors.js";
+import { MajikContactDirectoryData } from "./types.js";
 import { MajikKeyAddress } from "@majikah/majik-key";
 
 /* -------------------------------

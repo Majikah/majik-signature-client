@@ -1,8 +1,8 @@
 import { MajikKeyJSON } from "@majikah/majik-key";
-import { MajikKeyStorageAdapter } from "./_types";
-import { SQLiteDatabase } from "../sql-db-manager";
-import { MAJIKAH_SQL_TABLES } from "../sql-schema";
-import { StorageQuery } from "../storage-adapter";
+import { MajikKeyStorageAdapter } from "./_types.js";
+import { SQLiteDatabase } from "../sql-db-manager.js";
+import { MAJIKAH_SQL_TABLES } from "../sql-schema.js";
+import { StorageQuery } from "../storage-adapter.js";
 
 export class SQLiteKeystoreAdapter implements MajikKeyStorageAdapter {
   constructor(private db: SQLiteDatabase) {}

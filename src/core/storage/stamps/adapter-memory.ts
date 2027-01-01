@@ -1,6 +1,6 @@
-import { MajikSignatureStampJSON } from "../../stamp/majik-signature-stamp";
+import { MajikSignatureStampJSON } from "../../stamp/majik-signature-stamp.js";
 
-import { MajikSignatureStampStorageAdapter } from "./_types";
+import { MajikSignatureStampStorageAdapter } from "./_types.js";
 
 export class InMemoryStampstoreAdapter implements MajikSignatureStampStorageAdapter {
   private _store: Map<string, MajikSignatureStampJSON> = new Map();

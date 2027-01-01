@@ -7,7 +7,7 @@
  */
 
 import type { ClientStateEntry } from "@majikah/majik-key-client";
-import type {  ClientStateStorageAdapter } from "./_types";
+import type {  ClientStateStorageAdapter } from "./_types.js";
 
 export class InMemoryClientStateAdapter implements ClientStateStorageAdapter {
   private _store: Map<string, ClientStateEntry> = new Map();

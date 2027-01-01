@@ -517,7 +517,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
           passphrase,
           "Duplicate",
         ),
-      ).rejects.toThrow("Account with the same ID already exists");
+      ).rejects.toThrow("Account already exists in the keystore");
     });
 
     it("updates own-account metadata through the contact directory and keystore", async () => {
@@ -1064,10 +1064,21 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       expect(v1Entry?.operation.digestEntry).toBeUndefined();
 
       await client.hydrateLogsForActiveAccount();
-      const restored = client.listHistoryForActiveAccount().find(
+      const hydratedLogs = client.listHistoryForActiveAccount();
+      const restoredV2 = hydratedLogs.find(
         (entry) => entry.reference_id === v2Reference,
       );
-      expect(restored?.operation.digestEntry).toEqual(v2.contentHashEntry);
+      const restoredV1 = hydratedLogs.find(
+        (entry) => entry.reference_id === v1.contentHash,
+      );
+
+      expect(restoredV2?.operation.digest).toBe(v2.contentHash);
+      expect(restoredV2?.operation.digestAlgorithm).toBe(v2.contentHashAlgorithm);
+      expect(restoredV2?.operation.digestEntry).toEqual(v2.contentHashEntry);
+      expect(restoredV1?.reference_id).toBe(v1.contentHash);
+      expect(restoredV1?.operation.digest).toBe(v1.contentHash);
+      expect(restoredV1?.operation.digestAlgorithm).toBeUndefined();
+      expect(restoredV1?.operation.digestEntry).toBeUndefined();
     });
 
     it("clears and restarts logs for the active account", async () => {
@@ -1240,6 +1251,7 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       const signatures = await client.extractSignature(second.blob);
       expect(signatures).toHaveLength(1);
       expect(signatures[0].signerId).toBe(keyA.fingerprint);
+      expect(second.envelope.policy).toEqual(first.envelope.policy);
     });
 
     it("rejects embedded verification after file bytes are tampered", async () => {
@@ -1666,12 +1678,20 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
       const resultsA = await client.verifyFileDetached(
         second.blob,
         second.envelope,
-        { key: keyA, expectedSignerId: keyA.fingerprint },
+        {
+          key: keyA,
+          expectedSignerId: keyA.fingerprint,
+          allowEmbeddedSigners: true,
+        },
       );
       const resultsB = await client.verifyFileDetached(
         second.blob,
         second.envelope,
-        { key: keyB, expectedSignerId: keyB.fingerprint },
+        {
+          key: keyB,
+          expectedSignerId: keyB.fingerprint,
+          allowEmbeddedSigners: true,
+        },
       );
 
       expect(resultsA.valid).toBe(true);

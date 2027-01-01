@@ -7,7 +7,7 @@ import {
   HistorySource,
   AuditAction,
   NotaryNetwork,
-} from "./enums";
+} from "./enums.js";
 
 /**
  * ROOT INTERFACE

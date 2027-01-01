@@ -1,9 +1,9 @@
-import { MajikSignatureStampJSON } from "../../stamp/majik-signature-stamp";
+import { MajikSignatureStampJSON } from "../../stamp/majik-signature-stamp.js";
 
-import { MajikSignatureStampStorageAdapter } from "./_types";
-import { SQLiteDatabase } from "../sql-db-manager";
-import { MAJIKAH_SQL_TABLES } from "../sql-schema";
-import { StorageQuery } from "../storage-adapter";
+import { MajikSignatureStampStorageAdapter } from "./_types.js";
+import { SQLiteDatabase } from "../sql-db-manager.js";
+import { MAJIKAH_SQL_TABLES } from "../sql-schema.js";
+import { StorageQuery } from "../storage-adapter.js";
 
 export class SQLiteStampstoreAdapter implements MajikSignatureStampStorageAdapter {
   constructor(private db: SQLiteDatabase) {}

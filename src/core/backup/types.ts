@@ -1,7 +1,7 @@
 import { MajikContact, MajikContactGroup } from "@majikah/majik-contact";
-import { MajikContactManagerJSON } from "../contacts/types";
-import { UserAppPreferences } from "../storage";
-import { MajikSignatureStampJSON } from "../stamp/majik-signature-stamp";
+import { MajikContactManagerJSON } from "../contacts/types.js";
+import { UserAppPreferences } from "../storage/index.js";
+import { MajikSignatureStampJSON } from "../stamp/majik-signature-stamp.js";
 
 // In your types file or at the top of the client file
 export interface ContactManagerSnapshot {

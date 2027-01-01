@@ -23,11 +23,14 @@ If private vulnerability reporting is unavailable, contact the repository mainta
 - Keep private keys, mnemonic/recovery phrases, and unlocked account state under application control. Do not expose them in logs, crash reports, analytics, or support bundles.
 - Apply application-specific file-type, total-size, and workflow authorization rules. Streaming reduces source-file buffering; it does not make arbitrary input safe to render, extract, or execute.
 - Use maintained versions of this client and its dependencies. This project does not claim an independent third-party cryptographic audit or certification.
+- The CI packed-package check installs the npm tarball into a clean consumer project and checks that the documented compatibility and V3 public APIs are present; this complements, but does not replace, unit tests and security review.
 
 ## Protocol and trust considerations
 
 - New signatures, authenticated file seals, SignRoom session signatures, TSA tokens, and MJKSMAP batches created by the unsuffixed client APIs use Majik Signature V3.
-- Parsing and verification follow the declared V1/V2/V3 artifact schema. A failed parse, signature, trust, or policy check must not trigger a retry under another protocol version.
+- Parsing and verification follow the declared V1/V2/V3 artifact schema. A failed parse, signature, trust, or policy check must not trigger a retry under another protocol version. In particular, a detached MJKSIG container that declares V2 is parsed strictly as V2; a malformed V2 payload is not retried through the V1 parser.
+- Treat version labels as security-relevant input. Changing a record or container's declared version without changing its signed payload must be rejected by the corresponding parser/validator.
+- Detached sidecars and MJKSMAP manifests are untrusted input. Validate their declared sizes and schema before relying on any embedded metadata; do not bypass the core parser with custom JSON/CBOR decoding.
 - Cryptographic validity is not the same as signer identity or trust. Embedded public keys prove only that the artifact is internally consistent unless the application validates them through an independently trusted source.
 - V3 signer, sealer, TSA, timestamp, and algorithm-policy requirements should be supplied through trusted descriptors/providers appropriate to the application's threat model.
 - V3 chain-anchor requests are not broadcast automatically. Applications should use explicit, authenticated providers for evidence retrieval and validation.

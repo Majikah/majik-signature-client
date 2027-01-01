@@ -1,37 +1,37 @@
-export * from "./sql-schema";
+export * from "./sql-schema.js";
 
-export * from "./sql-db-manager";
+export * from "./sql-db-manager.js";
 export {
   type SQLiteTransport,
   WorkerSQLiteTransport,
-} from "./sqlite-transport";
+} from "./sqlite-transport.js";
 
-export * from "./storage-adapter";
-export * from "./idb-adapter";
+export * from "./storage-adapter.js";
+export * from "./idb-adapter.js";
 
-export * from "./client-state/adapter-idb";
-export * from "./client-state/adapter-sql";
-export * from "./client-state/adapter-memory";
-export type * from "./client-state/_types";
+export * from "./client-state/adapter-idb.js";
+export * from "./client-state/adapter-sql.js";
+export * from "./client-state/adapter-memory.js";
+export type * from "./client-state/_types.js";
 
-export * from "./contact-directory/contacts/adapter-idb";
-export * from "./contact-directory/contacts/adapter-sql";
-export * from "./contact-directory/contacts/adapter-memory";
-export type * from "./contact-directory/contacts/_types";
+export * from "./contact-directory/contacts/adapter-idb.js";
+export * from "./contact-directory/contacts/adapter-sql.js";
+export * from "./contact-directory/contacts/adapter-memory.js";
+export type * from "./contact-directory/contacts/_types.js";
 
-export * from "./contact-directory/groups/adapter-idb";
-export * from "./contact-directory/groups/adapter-sql";
-export * from "./contact-directory/groups/adapter-memory";
-export type * from "./contact-directory/groups/_types";
+export * from "./contact-directory/groups/adapter-idb.js";
+export * from "./contact-directory/groups/adapter-sql.js";
+export * from "./contact-directory/groups/adapter-memory.js";
+export type * from "./contact-directory/groups/_types.js";
 
-export * from "./keystore/adapter-idb";
-export * from "./keystore/adapter-sql";
-export * from "./keystore/adapter-memory";
-export type * from "./keystore/_types";
+export * from "./keystore/adapter-idb.js";
+export * from "./keystore/adapter-sql.js";
+export * from "./keystore/adapter-memory.js";
+export type * from "./keystore/_types.js";
 
-export * from "./stamps/adapter-idb";
-export * from "./stamps/adapter-sql";
-export * from "./stamps/adapter-memory";
-export type * from "./stamps/_types";
+export * from "./stamps/adapter-idb.js";
+export * from "./stamps/adapter-sql.js";
+export * from "./stamps/adapter-memory.js";
+export type * from "./stamps/_types.js";
 
-export * from "./logs";
+export * from "./logs/index.js";

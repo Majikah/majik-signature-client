@@ -1,7 +1,7 @@
-export * from "./history-log-manager";
-export * from "./user-activity-log-manager";
-export type * from "./core/types";
-export * from "./core/enums";
-export * from "./core/history-log";
-export * from "./core/user-activity-log";
-export type { MajikEnvelopeResult } from "./core/log-entry";
+export * from "./history-log-manager.js";
+export * from "./user-activity-log-manager.js";
+export type * from "./core/types.js";
+export * from "./core/enums.js";
+export * from "./core/history-log.js";
+export * from "./core/user-activity-log.js";
+export type { MajikEnvelopeResult } from "./core/log-entry.js";

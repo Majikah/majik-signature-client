@@ -1,5 +1,5 @@
-import { SerializedContactRecord } from "./_types";
-import { IDBGenericAdapter } from "../../idb-adapter";
+import { SerializedContactRecord } from "./_types.js";
+import { IDBGenericAdapter } from "../../idb-adapter.js";
 
 const IDB_DB_NAME = "majik-contacts";
 const IDB_STORE_NAME = "contacts";

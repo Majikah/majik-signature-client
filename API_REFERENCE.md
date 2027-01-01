@@ -1,10 +1,12 @@
 # API Reference
 
-This reference covers the V3-first public surface of `@majikah/majik-signature-client@3.0.0`. The package root is `@majikah/majik-signature-client`.
+This reference covers the V3-first public surface of `@majikah/majik-signature-client@3.0.0`. The package root is `@majikah/majik-signature-client`; the current upstream integration uses `@majikah/majik-signature@^3.0.1` and `@majikah/majik-key-client@^1.6.0`.
 
 ## Runtime requirement
 
-Node.js **22.12.0 or newer** is required by the underlying `@majikah/majik-signature@3.0.0` SDK.
+Node.js **22.12.0 or newer** is required by the underlying SDKs. The client currently targets `@majikah/majik-signature@^3.0.1`, `@majikah/majik-key@^1.6.0`, and `@majikah/majik-key-client@^1.6.0`.
+
+The client package's own emitted ESM modules use explicit relative `.js` specifiers. The key-client 1.6.0 source entry still re-exports `./majik-key-client` without a `.js` extension. Since that package builds as native ESM, strict Node resolution may still fail when importing the client root. The dependency upgrade does not establish that this limitation is fixed; keep a full native Node ESM smoke test outstanding until the published 1.6.0 artifact is checked.
 
 ## 3.0.0 protocol contract
 
@@ -69,8 +71,8 @@ The parser uses the record's declared version. A failed V1, V2, or V3 parse/veri
 | --- | --- |
 | `sign(content, options?, accountId?, source?)` | Sign content; V3 by default, V1/V2 when `protocolVersion: 1` or `2`. |
 | `signContent(content, options?)` | Convenience wrapper returning a versioned signature record. |
-| `signToJSON(content, options?, accountId?)` | Sign and return the V1/V2 JSON record. |
-| `signAndSerialize(content, options?, accountId?)` | Sign and return the record plus its serialized transport string. |
+| `signToJSON(content, options?, accountId?)` | Sign and return the declared V1/V2/V3 JSON record. |
+| `signAndSerialize(content, options?, accountId?)` | Sign and return the serialized V1/V2/V3 transport string. |
 | `verify(content, signature, trustedKeys?, source?, now?)` | Asynchronous version-aware verification. |
 | `verifyWithAccount(content, signature, accountId, source?, now?)` | Verify using a local account's public keys. |
 | `verifyWithContact(content, signature, contactId, source?, now?)` | Verify V2/V3 records against only the indexed signature keys declared by the signature; preserve the legacy V1 path for V1 records. |
@@ -84,7 +86,7 @@ V2/V3 verification is asynchronous. Callers must await all verification methods.
 
 ### Core record-level verification
 
-The client delegates cryptographic parsing and protocol dispatch to `@majikah/majik-signature@3.0.0`. Applications that need commitment-only operations can use the core facade directly:
+The client delegates cryptographic parsing and protocol dispatch to `@majikah/majik-signature@3.0.1`. Applications that need commitment-only operations can use the core facade directly:
 
 - `MajikSignature.verifyCommitment()` verifies a V1, V2, or V3 signature commitment without the original content bytes.
 - `MajikSignature.verifyDigest()` checks a V1 Base64 SHA-256 digest or V2/V3 algorithm-tagged digest against the signature commitment.
@@ -115,7 +117,7 @@ Pass a preset through the client's V3 `algorithms` option. Hybrid Standard remai
 | --- | --- |
 | `signFile(file, options?, source?)` | Create an embedded signature; V3 by default. |
 | `signFileDetached(file, options?, source?)` | Create a detached `.mjksig` envelope; V3 by default. |
-| `resignFile(file, options?)` | Re-sign a V3 file as a new version while preserving its authenticated policy and revision commitments. |
+| `resignFile(file, options?)` | Strip the prior signature and create a fresh V3 envelope, retaining signer/algorithm policy constraints unless replaced. It does not continue the prior signature sequence. |
 | `verifyFile(file, options?, source?)` | Verify an embedded V1/V2/V3 file and return protocol-specific cryptographic, trust, policy, timestamp, and seal evidence. |
 | `verifyFileDetached(file, envelope, options?, source?)` | Verify file bytes against a detached V1, V2, or V3 envelope. |
 | `extractSignature(file, options?)` | Extract versioned signatures from an embedded file. |
@@ -135,7 +137,7 @@ For V2 files, `VerifyResult.fileVerification` preserves the underlying `FileVeri
 - Seal integrity.
 - The parsed V2 envelope, handler, and detected MIME type.
 
-When `expectedSignerId` selects one signer, that signer is checked against caller-supplied trusted keys. Other signatures are still checked for cryptographic consistency using embedded keys and report `keySource: "embedded"`. For full-envelope trusted verification, supply every trusted participant in `expectedSigners`.
+When `expectedSignerId` selects one signer, that signer is checked against caller-supplied trusted keys. By default, V3 verification requires trusted descriptors for every participant; applications may explicitly pass `allowEmbeddedSigners: true` to check unmatched participants with embedded keys (reported as `keySource: "embedded"`). For full-envelope trusted verification, supply every trusted participant in `expectedSigners`.
 
 ### Policies and algorithms
 
@@ -209,7 +211,7 @@ For V2/V3 history, `SignatureOperation.digest` stores the raw digest and the opt
 
 ## MJKSMAP batch and streaming
 
-The client defaults batch/map creation to the authenticated V3 API in core SDK 3.0.0:
+The client defaults batch/map creation to the authenticated V3 API in core SDK 3.0.1:
 
 | Method | Behavior |
 | --- | --- |
@@ -234,13 +236,91 @@ Legacy V1/V2 signing-order and revision-set verification remains available. V3 u
 - `verifyFileRevisions()` and `verifyFileRevisionsDetached()` verify the actual bytes of every supplied V2 revision, in addition to policy, version-chain, and seal integrity.
 - V1 order, map-order, and revision verification remain available through explicit `protocolVersion: 1` compatibility paths. V1/V2 inputs remain on their declared protocol path. V3 signing-order attestations are checked with `verifySigningOrder()`; V3 revision evidence is checked with `verifyRevisionChain()`.
 
-V3 order attestations are verified through `verifySigningOrder()` and revision-chain commitments through `verifyRevisionChain()`. The client does not infer authenticated order from signature-array position.
+The client root re-exports `MajikSignatureOrderV3`, `SigningOrderV3JSON`, and `SigningOrderVerificationV3` from core SDK 3.0.1. Use the core class to create or parse attestations, then use `verifySigningOrder()` for the client-level verification adapter:
+
+```ts
+import {
+  MajikSignatureClient,
+  MajikSignatureOrderV3,
+} from "@majikah/majik-signature-client";
+
+const order = await MajikSignatureOrderV3.create(
+  completedEnvelope,
+  [issuerKey.fingerprint, reviewerKey.fingerprint],
+  issuerKey,
+  { id: "approval-order-001" },
+);
+
+const result = await client.verifySigningOrder({
+  order: MajikSignatureOrderV3.fromJSON(order.toJSON()),
+  envelope: completedEnvelope,
+  expectedIssuer: MajikSignatureClient.expectedSignerFromKey(issuerKey),
+  options: {
+    content: originalContent,
+    expectedSigners: [
+      MajikSignatureClient.expectedSignerFromKey(reviewerKey),
+    ],
+  },
+});
+```
+
+A valid result requires the original content bytes and caller-trusted descriptors for the issuer and every participant. JSON and deterministic-CBOR round trips are supported. The client does not infer authenticated order from signature-array position. Revision-chain commitments continue through `verifyRevisionChain()`.
 
 V2 embedded signature removal is supported by `stripSignature()`, which delegates to the core SDK's format-aware `MajikSignatureEmbedV2.getUnsignedFileBytes()` operation.
 
 The client-level `batchSignFiles()` helper fans out independent file-signing calls and defaults to V3; it is not an MJKSMAP batch format.
 
 Contact JSON and compressed-card imports accept V1 and V2 formats and normalize both to V2. Contact storage hydration upgrades legacy V1 records; new writes, exports, and backups use the indexed V2 schema. The desktop MajikBytes PNG import remains an application/UI concern: decode the PNG to its invite string, then pass that string to `importContactFromString()`.
+
+
+## Explicit V1/V2 compatibility methods
+
+The regular creation methods default to V3. The following helpers pin a historical format internally, so callers do not need to pass `protocolVersion` and cannot accidentally override the helper's version selection.
+
+| Workflow | V1 helper | V2 helper |
+| --- | --- | --- |
+| Raw signing with `SignResult` | `signV1()` | `signV2()` |
+| Raw record creation | `signContentV1()` | `signContentV2()` |
+| JSON serialization | `signToJSONV1()` | `signToJSONV2()` |
+| Transport serialization | `signAndSerializeV1()` | `signAndSerializeV2()` |
+| Embedded file signing | `signFileV1()` | `signFileV2()` |
+| Detached file signing | `signFileDetachedV1()` | `signFileDetachedV2()` |
+| File sealing | `sealV1()` | `sealV2()` |
+| Independent embedded-file fan-out | `batchSignFilesV1()` | `batchSignFilesV2()` |
+| Detached map/sidecar batch | `signBatchDetachedV1()` | `signBatchDetachedV2()` |
+| Detached streaming batch | `signBatchDetachedStreamV1()` | `signBatchDetachedStreamV2()` |
+
+Example:
+
+```typescript
+const v1Record = await client.signContentV1("Historical V1 content");
+const v2Record = await client.signContentV2("Historical V2 content");
+
+const v1Embedded = await client.signFileV1(file);
+const v2Detached = await client.signFileDetachedV2(file);
+
+const v1Batch = await client.signBatchDetachedV1(files);
+const v2Stream = await client.signBatchDetachedStreamV2(streamInputs);
+```
+
+### V1 SignRoom and TSA
+
+V1 SignRoom is supported by the core SDK as a detached workflow only:
+
+- `signSessionFileV1(file, options, source?)` signs with a V1 session-context commitment.
+- `verifySessionFileV1(file, envelope, options, source?)` requires authoritative session contexts and trusted public keys keyed by each participant's signer fingerprint.
+- `signTSAV1(request, tsa, options?)` issues a legacy V1 timestamp token with the selected local account. The supplied `tsa.signerFingerprint` must match that account.
+- `verifyTSAV1(signature, trustedTsaPublicKeys?)` verifies the attached V1 token, optionally pinned to trusted TSA keys.
+
+These methods preserve V1 interoperability; they do not generate V3 artifacts. Session challenge issuance/consumption remains the session service's responsibility.
+
+V2 session and TSA helpers are `signSessionFileV2()`, `verifySessionFileV2()`, `signTSAV2()`, and `verifyTSAV2()`. V3 uses the unsuffixed SignRoom and TSA methods.
+
+## Security and compatibility regressions
+
+The client test suite exercises declared-version parsing and serialization, V1/V2 compatibility, V3 content/file verification, detached sidecar tampering, malformed and truncated artifacts, manifest truncation, trusted-signer mismatch, session-context binding, V3 revision-chain tampering, and seal-bound chain-anchor evidence. The CI workflow runs TypeScript type checking, linting, tests, build, and a packed-tarball consumer smoke test on Node.js 22 and 24.
+
+The V3 signing-order adapter delegates verification to the core capability registry. Core SDK 3.0.1 publicly exports `MajikSignatureOrderV3`; the client package root re-exports that class and its JSON/verification types. The client does not duplicate signing-order serialization, hashing, or cryptographic verification.
 
 ## Related documentation
 
