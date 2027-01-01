@@ -3485,6 +3485,7 @@ export class MajikSignatureClient extends MajikKeyClient<
             maxTimestampFutureSkewMs: options?.maxTimestampFutureSkewMs,
             algorithmPolicyProvider: options?.algorithmPolicyProvider,
             requireTrustedSigners: options?.requireTrustedSigners,
+            allowEmbeddedSigners: options?.allowEmbeddedSigners,
             requireTrustedSealer: options?.requireTrustedSealer,
             requiredSigners: options?.requiredSigners,
             quorum: options?.quorum,
