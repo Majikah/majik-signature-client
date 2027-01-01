@@ -1822,11 +1822,13 @@ export class MajikSignatureClient extends MajikKeyClient<
     source: HistorySource = HistorySources.SYSTEM,
   ): Promise<SignResult> {
     return this._withSigningKey(accountId, "sign", async (key) => {
-      const { protocolVersion = 2, ...signOptions } = options ?? {};
+      const { protocolVersion = 3, ...signOptions } = options ?? {};
       const signature =
         protocolVersion === 1
           ? await MajikSignature.sign(content, key, signOptions as SignOptions)
-          : await MajikSignatureCore.sign(content, key, signOptions as SignOptionsV2);
+          : protocolVersion === 2
+            ? await MajikSignatureCore.signV2(content, key, signOptions as SignOptionsV2)
+            : await MajikSignatureCore.sign(content, key, signOptions as MajikSignatureSignOptionsV3);
       const hash = signatureHashMetadata(signature);
 
       const result: SignResult = {
@@ -2034,7 +2036,7 @@ export class MajikSignatureClient extends MajikKeyClient<
   async verify(
     content: Uint8Array | string,
     signature: ClientSignatureRecord | ClientSignatureJSON | string,
-    publicKeys?: MajikSignerPublicKeys | ExpectedSignerV2,
+    publicKeys?: MajikSignerPublicKeys | ExpectedSignerV2 | ExpectedSignerV3,
     source: HistorySource = HistorySources.SYSTEM,
     now?: Date,
   ): Promise<VerifyResult> {
@@ -2077,11 +2079,43 @@ export class MajikSignatureClient extends MajikKeyClient<
               ? this.resolveSignerLabel(result.signerId ?? sig.signerId ?? "")
               : undefined,
         };
+      } else if (isV3SignatureRecord(sig)) {
+        const expectedSigner: ExpectedSignerV3 =
+          publicKeys && "keys" in publicKeys
+            ? publicKeys as ExpectedSignerV3
+            : publicKeys
+              ? this._legacyPublicKeysToExpectedSigner(publicKeys)
+              : { signerId: sig.signerId, keys: sig.keys };
+        const result: VerificationResultV3 = await MajikSignatureCore.verify(
+          content,
+          sig,
+          expectedSigner,
+          { now },
+        );
+        const digest = result.contentHash ?? sig.contentHash.toJSON();
+        verifyResult = {
+          valid: result.valid,
+          cryptographicallyValid: result.valid,
+          signerId: result.signerId ?? sig.signerId,
+          contentHash: digest.hash,
+          contentHashAlgorithm: digest.alg,
+          contentHashEntry: digest,
+          algorithms: result.algorithms ?? sig.signatures.map((entry) => entry.alg),
+          keySource: publicKeys ? "caller" : "embedded",
+          timestamp: result.timestamp,
+          contentType: result.contentType ?? sig.contentType,
+          expired: result.expired,
+          reason: result.reason,
+          algorithmPolicy: result.algorithmPolicy,
+          signerLabel: (result.signerId ?? sig.signerId)?.trim()
+            ? this.resolveSignerLabel(result.signerId ?? sig.signerId)
+            : undefined,
+        };
       } else {
         const keys: MajikSignerPublicKeys =
           publicKeys && "keys" in publicKeys
-            ? this._expectedSignerV2ToLegacyPublicKeys(publicKeys)
-            : publicKeys ?? sig.extractPublicKeys();
+            ? this._expectedSignerV2ToLegacyPublicKeys(publicKeys as ExpectedSignerV2)
+            : publicKeys as MajikSignerPublicKeys | undefined ?? sig.extractPublicKeys();
         const result = MajikSignature.verify(content, sig, keys, now);
         verifyResult = {
           ...result,
@@ -2144,9 +2178,11 @@ export class MajikSignatureClient extends MajikKeyClient<
       );
     }
     const parsed = parseSignatureRecord(signature);
-    const trustedKeys = isV2SignatureRecord(parsed)
+    const trustedKeys = isV3SignatureRecord(parsed)
       ? MajikSignatureCore.expectedSignerFromKey(key)
-      : MajikSignature.publicKeysFromMajikKey(key);
+      : isV2SignatureRecord(parsed)
+        ? MajikSignatureCore.expectedSignerFromKeyV2(key)
+        : MajikSignature.publicKeysFromMajikKey(key);
     return this.verify(content, parsed, trustedKeys, source, now);
   }
 
@@ -2183,6 +2219,12 @@ export class MajikSignatureClient extends MajikKeyClient<
       return result;
     }
 
+    if (isV3SignatureRecord(sig)) {
+      const algorithms = [...new Set(sig.signatures.map((entry) => entry.alg))];
+      const expectedSigner = contact.toExpectedSignerV2(algorithms);
+      return this.verify(content, sig, expectedSigner, source, now);
+    }
+
     if (isV2SignatureRecord(sig)) {
       return this.verify(
         content,
@@ -2216,7 +2258,7 @@ export class MajikSignatureClient extends MajikKeyClient<
   async verifyBatch(
     content: Uint8Array | string,
     signatures: Array<ClientSignatureRecord | ClientSignatureJSON | string>,
-    publicKeys?: MajikSignerPublicKeys | ExpectedSignerV2,
+    publicKeys?: MajikSignerPublicKeys | ExpectedSignerV2 | ExpectedSignerV3,
     source: HistorySource = HistorySources.SYSTEM,
     now?: Date,
   ): Promise<VerifyResult[]> {
