@@ -3743,8 +3743,9 @@ export class MajikSignatureClient extends MajikKeyClient<
   > {
     if (options?.protocolVersion !== 1) {
       const result = await this.verifyFile(file, options);
-      if (result.fileVerification) {
-        const envelope = result.fileVerification.envelope;
+      if (result.fileVerification && "versionChainIntegrity" in result.fileVerification) {
+        const verification = result.fileVerification;
+        const envelope = verification.envelope;
         const latestVersion = envelope?.fileVersions[envelope.fileVersions.length - 1];
         const latest = latestVersion
           ? result.fileVerification.results.find((entry) =>
@@ -3754,18 +3755,21 @@ export class MajikSignatureClient extends MajikKeyClient<
           : result.fileVerification.results[result.fileVerification.results.length - 1] ?? null;
         return {
           version: 2,
-          valid: result.fileVerification.valid,
-          chainValid: result.fileVerification.versionChainIntegrity.valid,
+          valid: verification.valid,
+          chainValid: verification.versionChainIntegrity.valid,
           latest,
-          history: result.fileVerification.results.filter((entry) => entry !== latest),
-          policyIntegrity: result.fileVerification.policyIntegrity,
-          versionChainIntegrity: result.fileVerification.versionChainIntegrity,
-          sealIntegrity: result.fileVerification.sealIntegrity,
-          results: result.fileVerification.results,
-          ...(result.fileVerification.reason
-            ? { reason: result.fileVerification.reason }
+          history: verification.results.filter((entry) => entry !== latest),
+          policyIntegrity: verification.policyIntegrity,
+          versionChainIntegrity: verification.versionChainIntegrity,
+          sealIntegrity: verification.sealIntegrity,
+          results: verification.results,
+          ...(verification.reason
+            ? { reason: verification.reason }
             : {}),
         };
+      }
+      if (result.fileVerification) {
+        throw new TypeError("V3 revision chains use authenticated versionChainHash commitments. Verify the complete chain with verifyRevisionChain() and trusted signer descriptors.");
       }
       if (options?.protocolVersion === 2) {
         throw new Error("No V2 envelope was found for file-chain verification");
@@ -6027,8 +6031,8 @@ export class MajikSignatureClient extends MajikKeyClient<
         for (const file of files) {
           try {
             const resolved = await map.resolveEntry(file.path, file.blob);
-            if (!resolved.valid || !resolved.entry) {
-              throw new Error(resolved.reason ?? "File content does not match the V3 manifest entry; refusing to co-sign");
+            if (!resolved.entry || (resolved.status !== "path_match" && resolved.status !== "relocated")) {
+              throw new Error("File content does not match the V3 manifest entry; refusing to co-sign");
             }
             const entry = resolved.entry;
             const unsigned = await MajikSignatureEmbedV3.prepareDetachedContent(file.blob, {
@@ -6651,6 +6655,12 @@ export class MajikSignatureClient extends MajikKeyClient<
     source: HistorySource = HistorySources.SYSTEM,
   ): Promise<SignatureOrderResult | SignatureOrderResultV2> {
     try {
+      const v3Extracted = options?.protocolVersion === 1 || options?.protocolVersion === 2
+        ? null
+        : await MajikSignatureCore.extractEnvelope(file, { mimeType: options?.mimeType });
+      if (v3Extracted?.envelope) {
+        throw new TypeError("V3 signing order is represented by a signed order attestation. Verify it with verifySigningOrder() rather than inferring an order from signature-array position.");
+      }
       const v2Envelope = await this.getV2Envelope(file, { mimeType: options?.mimeType });
       if (v2Envelope && options?.protocolVersion === 1) {
         throw new TypeError("A V2 embedded envelope cannot be checked with the V1 signing-order verifier.");
@@ -6710,6 +6720,12 @@ export class MajikSignatureClient extends MajikKeyClient<
     source: HistorySource = HistorySources.SYSTEM,
   ): Promise<SignatureOrderResult | SignatureOrderResultV2> {
     try {
+      const v3Envelope = options?.protocolVersion === 1 || options?.protocolVersion === 2
+        ? null
+        : await this._getV3DetachedEnvelope(envelope);
+      if (v3Envelope) {
+        throw new TypeError("V3 signing order is represented by a signed order attestation. Verify it with verifySigningOrder() rather than inferring an order from signature-array position.");
+      }
       const v2Envelope = await this._getV2DetachedEnvelope(envelope);
       if (v2Envelope) {
         if (options?.protocolVersion === 1) {
