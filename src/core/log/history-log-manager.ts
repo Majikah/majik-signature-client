@@ -1,11 +1,11 @@
 // src/log/history-log-manager.ts
-import { HistoryLog, CreateHistoryLogOptions } from "./core/history-log";
-import { HistoryLogJSON } from "./core/types";
-import { HistoryType, HistoryStatus } from "./core/enums";
-import { BaseLogManager } from "./core/log-manager";
-import { HistoryLogStorageAdapter } from "../storage/logs/history/_types";
-import { IN_MEMORY_ADAPTER_HISTORY_LOG } from "../storage/logs/history/adapter-memory";
-import { StorageSource } from "../storage";
+import { HistoryLog, CreateHistoryLogOptions } from "./core/history-log.js";
+import { HistoryLogJSON } from "./core/types.js";
+import { HistoryType, HistoryStatus } from "./core/enums.js";
+import { BaseLogManager } from "./core/log-manager.js";
+import { HistoryLogStorageAdapter } from "../storage/logs/history/_types.js";
+import { IN_MEMORY_ADAPTER_HISTORY_LOG } from "../storage/logs/history/adapter-memory.js";
+import { StorageSource } from "../storage/index.js";
 
 export class HistoryLogManager extends BaseLogManager<
   HistoryLogJSON,
