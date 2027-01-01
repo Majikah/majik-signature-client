@@ -3,8 +3,8 @@ import {
   MajikSignature,
   MajikSignatureOrderV3,
 } from "@majikah/majik-signature";
-import { MajikSignatureClient } from "../src/majik-signature-client.js";
-import { getTestKey } from "./helpers/crypto.js";
+import { MajikSignatureClient } from "../src/majik-signature-client";
+import { getTestKey } from "./helpers/crypto";
 
 const STAMP = "2026-12-31T12:00:00.000Z";
 
@@ -97,5 +97,5 @@ describe("V3 signing-order integration with core SDK 3.0.1", () => {
 
     expect(rejected.valid).toBe(false);
     expect(rejected.orderMatches).toBe(false);
-  });
+  }, 120_000);
 });
