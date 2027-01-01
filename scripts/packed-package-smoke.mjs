@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { dirname, extname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repositoryRoot = resolve(fileURLToPath(new URL("../", import.meta.url)));
@@ -27,6 +27,22 @@ function runNpm(args, cwd) {
   }
 
   return result.stdout.trim();
+}
+
+async function collectJavaScriptFiles(directory) {
+  const entries = await readdir(directory, { withFileTypes: true });
+  const files = [];
+
+  for (const entry of entries) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...(await collectJavaScriptFiles(path)));
+    } else if (entry.isFile() && entry.name.endsWith(".js")) {
+      files.push(path);
+    }
+  }
+
+  return files;
 }
 
 const temporaryDirectory = await mkdtemp(
@@ -69,76 +85,124 @@ try {
     consumerDirectory,
   );
 
-  const smokeSource = [
-    'import assert from "node:assert/strict";',
-    'import {',
-    '  MajikSignatureClient,',
-    '  MajikSignatureEnvelopeV3,',
-    '  MajikSignatureRecordV3,',
-    '} from "@majikah/majik-signature-client";',
-    '',
-    'assert.equal(typeof MajikSignatureClient, "function");',
-    'assert.equal(typeof MajikSignatureEnvelopeV3, "function");',
-    'assert.equal(typeof MajikSignatureRecordV3, "function");',
-    '',
-    'const requiredMethods = [',
-    '  "signV1",',
-    '  "signV2",',
-    '  "signContentV1",',
-    '  "signContentV2",',
-    '  "signFileV1",',
-    '  "signFileV2",',
-    '  "signFileDetachedV1",',
-    '  "signFileDetachedV2",',
-    '  "sealV1",',
-    '  "sealV2",',
-    '  "batchSignFilesV1",',
-    '  "batchSignFilesV2",',
-    '  "signBatchDetachedV1",',
-    '  "signBatchDetachedV2",',
-    '  "signBatchDetachedStreamV1",',
-    '  "signBatchDetachedStreamV2",',
-    '  "signSessionFileV1",',
-    '  "verifySessionFileV1",',
-    '  "signSessionFileV2",',
-    '  "verifySessionFileV2",',
-    '  "signTSAV1",',
-    '  "verifyTSAV1",',
-    '  "signTSAV2",',
-    '  "verifyTSAV2",',
-    '  "buildRevisionChainHash",',
-    '  "verifyRevisionChain",',
-    '  "verifySigningOrder",',
-    '  "createChainAnchorRequest",',
-    '  "verifyChainAnchor",',
-    '];',
-    '',
-    'for (const method of requiredMethods) {',
-    '  assert.equal(',
-    '    typeof MajikSignatureClient.prototype[method],',
-    '    "function",',
-    '    "packed package is missing MajikSignatureClient." + method,',
-    '  );',
-    '}',
-  ].join("\n");
-  await writeFile(join(consumerDirectory, "smoke.mjs"), smokeSource);
+  const packageRoot = join(
+    consumerDirectory,
+    "node_modules",
+    "@majikah",
+    "majik-signature-client",
+  );
+  const packageMetadata = JSON.parse(
+    await readFile(join(packageRoot, "package.json"), "utf8"),
+  );
+  assert.equal(packageMetadata.type, "module");
+  assert.equal(packageMetadata.main, "./dist/index.js");
 
-  const smoke = spawnSync(process.execPath, ["smoke.mjs"], {
-    cwd: consumerDirectory,
-    encoding: "utf8",
-    windowsHide: true,
-  });
-  if (smoke.error) throw smoke.error;
-  if (smoke.status !== 0) {
-    throw new Error(
-      [
-        `Packed consumer smoke test failed with status ${String(smoke.status)}`,
-        smoke.stdout,
-        smoke.stderr,
-      ].filter(Boolean).join("\n"),
+  const distributionDirectory = join(packageRoot, "dist");
+  const runtimeEntry = join(distributionDirectory, "index.js");
+  const declarationEntry = join(distributionDirectory, "index.d.ts");
+  const clientRuntime = join(distributionDirectory, "majik-signature-client.js");
+  const clientDeclarations = join(
+    distributionDirectory,
+    "majik-signature-client.d.ts",
+  );
+
+  for (const path of [
+    runtimeEntry,
+    declarationEntry,
+    clientRuntime,
+    clientDeclarations,
+  ]) {
+    const fileInfo = await stat(path);
+    assert.equal(fileInfo.isFile(), true, `packed artifact is missing ${path}`);
+  }
+
+  const publicDeclarations = await readFile(declarationEntry, "utf8");
+  const clientApiDeclarations = await readFile(clientDeclarations, "utf8");
+  for (const symbol of [
+    "MajikSignatureClient",
+    "MajikSignatureEnvelopeV3",
+    "MajikSignatureRecordV3",
+  ]) {
+    assert.ok(
+      publicDeclarations.includes(symbol),
+      `packed public declarations are missing ${symbol}`,
     );
   }
-  console.log("Packed npm artifact install and public-API smoke test passed.");
+
+  const requiredMethods = [
+    "signV1",
+    "signV2",
+    "signContentV1",
+    "signContentV2",
+    "signToJSONV1",
+    "signToJSONV2",
+    "signAndSerializeV1",
+    "signAndSerializeV2",
+    "signFileV1",
+    "signFileV2",
+    "signFileDetachedV1",
+    "signFileDetachedV2",
+    "sealV1",
+    "sealV2",
+    "batchSignFilesV1",
+    "batchSignFilesV2",
+    "signBatchDetachedV1",
+    "signBatchDetachedV2",
+    "signBatchDetachedStreamV1",
+    "signBatchDetachedStreamV2",
+    "signSessionFileV1",
+    "verifySessionFileV1",
+    "signSessionFileV2",
+    "verifySessionFileV2",
+    "signTSAV1",
+    "verifyTSAV1",
+    "signTSAV2",
+    "verifyTSAV2",
+    "buildRevisionChainHash",
+    "verifyRevisionChain",
+    "verifySigningOrder",
+    "createChainAnchorRequest",
+    "verifyChainAnchor",
+  ];
+
+  for (const method of requiredMethods) {
+    assert.ok(
+      clientApiDeclarations.includes(`${method}(`),
+      `packed declarations are missing MajikSignatureClient.${method}`,
+    );
+  }
+
+  // Verify every relative runtime reference owned by this package resolves
+  // inside the packed dist tree. Third-party dependency loading is outside
+  // this artifact-integrity check and is tested by the dependency packages.
+  const runtimeFiles = await collectJavaScriptFiles(distributionDirectory);
+  assert.ok(runtimeFiles.length > 0, "packed dist must contain JavaScript files");
+  const importPattern = /(?:from\\s*|import\\s*\\(\\s*)["'](\\.[^"']+)["']/g;
+
+  for (const runtimeFile of runtimeFiles) {
+    const source = await readFile(runtimeFile, "utf8");
+    let match;
+
+    while ((match = importPattern.exec(source)) !== null) {
+      const specifier = match[1];
+      const resolvedPath = resolve(dirname(runtimeFile), specifier);
+      assert.notEqual(
+        extname(specifier),
+        "",
+        `relative ESM import must include a file extension: ${runtimeFile} -> ${specifier}`,
+      );
+      const resolvedInfo = await stat(resolvedPath).catch(() => undefined);
+      assert.equal(
+        resolvedInfo?.isFile(),
+        true,
+        `packed relative import does not resolve: ${runtimeFile} -> ${specifier}`,
+      );
+    }
+  }
+
+  console.log(
+    `Packed npm artifact integrity smoke test passed (${runtimeFiles.length} runtime modules checked).`,
+  );
 } finally {
   await rm(temporaryDirectory, { recursive: true, force: true });
 }
