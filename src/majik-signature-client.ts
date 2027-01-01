@@ -4639,6 +4639,7 @@ export class MajikSignatureClient extends MajikKeyClient<
     const { seal: _seal, ...unsignedEnvelope } = envelope.toJSON();
     const resetEnvelope = MajikSignatureEnvelopeV3.fromJSON({
       ...unsignedEnvelope,
+      alg: [],
       signatures: [],
     });
     return this.signFile(file, { ...options, protocolVersion: 3, existingEnvelope: resetEnvelope });
@@ -6028,7 +6029,10 @@ export class MajikSignatureClient extends MajikKeyClient<
             fileOptions: {
               algorithms: options?.algorithms,
               hashAlgorithm: options?.hashAlgorithm,
-              policy: options?.policy as EnvelopePolicyOptionsV3 | undefined,
+              policy: this._buildV3PolicyOptions(
+                options?.policy as EnvelopePolicyOptionsV3 | undefined,
+                options?.expectedSigners,
+              ),
               contentType: options?.contentType,
               timestamp: options?.timestamp,
               validUntil: options?.validUntil,
@@ -6070,7 +6074,10 @@ export class MajikSignatureClient extends MajikKeyClient<
 
       const legacyFiles: BatchFileInput[] = files.map((entry) => ({
         path: entry.path,
-        blob: "blob" in entry ? entry.blob : entry.file,
+        blob: normalizeToBlob(
+          "blob" in entry ? entry.blob : entry.file,
+          "mimeType" in entry ? entry.mimeType : undefined,
+        ),
       }));
       const result =
         protocolVersion === 1
@@ -6175,7 +6182,10 @@ export class MajikSignatureClient extends MajikKeyClient<
             fileOptions: {
               algorithms: options?.algorithms,
               hashAlgorithm: options?.hashAlgorithm,
-              policy: options?.policy as EnvelopePolicyOptionsV3 | undefined,
+              policy: this._buildV3PolicyOptions(
+                options?.policy as EnvelopePolicyOptionsV3 | undefined,
+                options?.expectedSigners,
+              ),
               contentType: options?.contentType,
               timestamp: options?.timestamp,
               validUntil: options?.validUntil,
@@ -6568,7 +6578,10 @@ export class MajikSignatureClient extends MajikKeyClient<
         let results: FileVerifyResult[];
         const legacyFiles = files.map((entry) => ({
           path: entry.path,
-          blob: "blob" in entry ? entry.blob : entry.file,
+          blob: normalizeToBlob(
+            "blob" in entry ? entry.blob : entry.file,
+            "mimeType" in entry ? entry.mimeType : undefined,
+          ),
         }));
         if (publicKeys) {
           results = await MajikSignature.verifyFilesFromMjksMap(
@@ -6636,7 +6649,10 @@ export class MajikSignatureClient extends MajikKeyClient<
         (expectedSigners.length === 0 || !!v2Options?.expectedSignerId);
       const legacyFiles: BatchVerifyInputV2[] = files.map((entry) => ({
         path: entry.path,
-        blob: "blob" in entry ? entry.blob : entry.file,
+        blob: normalizeToBlob(
+          "blob" in entry ? entry.blob : entry.file,
+          "mimeType" in entry ? entry.mimeType : undefined,
+        ),
       }));
       const results = await MajikSignatureCore.verifyFilesFromMjksMapV2(
         map,
