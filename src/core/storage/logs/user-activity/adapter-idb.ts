@@ -1,6 +1,6 @@
 // src/storage/adapters/log/idb-history-log-adapter.ts
-import { UserActivityLogJSON } from "../../../log/core/types";
-import { IDBGenericAdapter } from "../../idb-adapter";
+import { UserActivityLogJSON } from "../../../log/core/types.js";
+import { IDBGenericAdapter } from "../../idb-adapter.js";
 
 const IDB_DB_NAME = "majik-signature-user-activity-logs";
 const IDB_STORE_NAME = "audit-logs";
