@@ -1,5 +1,5 @@
 import { SerializedMajikContactGroup } from "@majikah/majik-contact";
-import { IDBGenericAdapter } from "../../idb-adapter";
+import { IDBGenericAdapter } from "../../idb-adapter.js";
 
 const IDB_DB_NAME = "majik-contact-groups";
 const IDB_STORE_NAME = "groups";
