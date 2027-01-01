@@ -4,10 +4,10 @@ import type {
   MajikFileIdentity,
   MajikFileJSON,
 } from "@majikah/majik-file";
-import { arrayToBase64, base64ToUint8Array } from "../../utils/utilities";
-import { LogType } from "./enums";
-import { LogError } from "./error";
-import { BaseLogJSON } from "./types";
+import { arrayToBase64, base64ToUint8Array } from "../../utils/utilities.js";
+import { LogType } from "./enums.js";
+import { LogError } from "./error.js";
+import { BaseLogJSON } from "./types.js";
 
 export interface MajikEnvelopeResult {
   binary?: Uint8Array;
