@@ -3147,6 +3147,7 @@ export class MajikSignatureClient extends MajikKeyClient<
             maxTimestampFutureSkewMs: options?.maxTimestampFutureSkewMs,
             algorithmPolicyProvider: options?.algorithmPolicyProvider,
             requireTrustedSigners: options?.requireTrustedSigners,
+            allowEmbeddedSigners: options?.allowEmbeddedSigners,
             requireTrustedSealer: options?.requireTrustedSealer,
             requiredSigners: options?.requiredSigners,
             quorum: options?.quorum,
@@ -4587,8 +4588,10 @@ export class MajikSignatureClient extends MajikKeyClient<
   }
 
   /**
-   * Re-sign a file blob — strips any existing embedded signature, signs
-   * with the active (or specified) account, and returns the newly signed blob.
+   * Re-sign a V3 file by stripping the prior signature and creating a fresh
+   * V3 envelope. Existing signer-admission, algorithm, required-signer, and
+   * quorum policy rules are retained unless the caller supplies replacements;
+   * the previous signature sequence is not continued as a co-sign chain.
    *
    * @example
    *     const { blob } = await majik.resignFile(oldSignedPdf);
@@ -4633,19 +4636,32 @@ export class MajikSignatureClient extends MajikKeyClient<
 
     const envelope = await this.getV3Envelope(file, { mimeType: options?.mimeType });
     if (!envelope) return this.signFile(file, { ...options, protocolVersion: 3 });
-    const { seal: _seal, ...unsignedEnvelope } = envelope.toJSON();
-    const resetEnvelope = MajikSignatureEnvelopeV3.fromJSON({
-      ...unsignedEnvelope,
-      alg: [],
-      signatures: [],
-    });
+
+    // A V3 co-sign operation must extend a complete authenticated signing
+    // chain. Re-signing is a new signing operation, not a continuation of the
+    // previous envelope, so retain its policy constraints but start a fresh
+    // envelope with the selected signer as the new issuer.
+    const previousPolicy = envelope.policy;
+    const inheritedPolicy: EnvelopePolicyOptionsV3 = {
+      signers: previousPolicy.signers,
+      algorithms: previousPolicy.algorithms,
+      ...(previousPolicy.requiredSigners !== undefined
+        ? { requiredSigners: previousPolicy.requiredSigners }
+        : {}),
+      ...(previousPolicy.quorum !== undefined
+        ? { quorum: previousPolicy.quorum }
+        : {}),
+    };
     const unsignedFile = await this.stripSignature(file, {
       mimeType: options?.mimeType,
     });
     return this.signFile(unsignedFile, {
       ...options,
       protocolVersion: 3,
-      existingEnvelope: resetEnvelope,
+      algorithms: options?.algorithms ?? previousPolicy.issuerAlgorithms,
+      ...(!options?.policy && !options?.expectedSigners?.length
+        ? { policy: inheritedPolicy }
+        : {}),
     });
   }
 
