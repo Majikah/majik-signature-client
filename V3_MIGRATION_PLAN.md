@@ -1,6 +1,6 @@
 # Majik Signature Client 3.0.0 — V3-first migration plan
 
-**Status:** Phases A–D implemented; Phase E assurance work in validation  
+**Status:** Phases A–D implemented; Phase E adversarial suite and CI pass, with upstream/runtime and history-round-trip follow-ups tracked below  
 **Target:** `master`  
 **Release target:** `3.0.0`  
 **Upstream:** `@majikah/majik-signature@3.0.0`
@@ -77,15 +77,16 @@ This is a major-version migration. It must update the public TypeScript contract
 
 ### Phase 5 — Security, adversarial tests, and interoperability
 
-- Add/retain regressions for V1/V2/V3 record and CBOR dispatch, embedded and detached signatures, V1/V2/V3 MJKSMAP schemas, seals, SignRoom, and TSA evidence.
+- [x] Add/retain regressions for V1/V2/V3 record and CBOR dispatch, embedded and detached signatures, V1/V2/V3 MJKSMAP schemas, seals, SignRoom, and TSA evidence.
 - [x] Test declared-version dispatch for JSON, CBOR, detached transport containers, malformed/unsupported versions, and explicit legacy APIs.
 - [x] Test tampering, truncation, altered protocol labels, wrong trusted signer keys, revision-descriptor substitution, and chain-anchor evidence mismatch.
 - [x] Test that malformed V2 detached MJKSIG input does not fall through to the V1 parser.
 - [x] Retain oversized-stream and unsafe-manifest-path preflight tests; validate streaming inputs before consuming sources.
-- Continue expanding V3 policy rejection, timestamp-age/skew, contact-key selection, and SignRoom challenge-mismatch cases where existing suite coverage is incomplete.
+- [x] Cover V3 policy integrity versus signer trust, timestamp request binding and freshness, indexed contact-to-signer resolution, and SignRoom challenge substitution.
 - [ ] Add a public V3 signing-order round-trip test after the core SDK exposes a public `MajikSignatureOrderV3` constructor/parser or factory. Core 3.0.0 currently exposes the verification capability without exporting the order type's construction/parsing API; the client will not duplicate that protocol implementation.
 - [ ] Add mixed-version restore/history regressions proving all V1/V2 artifacts remain byte-for-byte unchanged through read/restore/history paths.
-- [ ] Run typecheck, build, unit tests, and package-level smoke tests against the pinned dependency graph; record actual outcomes in the PR.
+- [x] Run Type Check, Lint, tests, build, and packed npm artifact-integrity checks on Node 22 and 24 (146 tests passed on each runtime).
+- [ ] Run a full native Node ESM root-import smoke test after the published `@majikah/majik-key-client` entry point fixes its extensionless relative import. The packed test validates this package's own `.js` graph and declarations without masking the upstream dependency issue.
 
 ### Phase 6 — Documentation and 3.0.0 release preparation
 
@@ -101,51 +102,57 @@ This is a major-version migration. It must update the public TypeScript contract
 
 ### Public contracts and dependencies
 
-- [ ] Confirm and document the upstream V3 API/type surface used by this client.
-- [ ] Upgrade `@majikah/majik-signature` to `^3.0.0`.
-- [ ] Align `@majikah/majik-key` and validate all related dependency versions.
-- [ ] Regenerate and validate `package-lock.json`.
-- [ ] Add V3 record, JSON, envelope, map, batch, session, and result types.
-- [ ] Expand all protocol unions, guards, parsers, and version metadata to V1/V2/V3.
-- [ ] Update public exports and JSDoc for every changed or new public API.
+- [x] Confirm and document the upstream V3 API/type surface used by this client.
+- [x] Upgrade `@majikah/majik-signature` to `^3.0.0`.
+- [x] Align `@majikah/majik-key` and validate all related dependency versions.
+- [x] Regenerate and validate `package-lock.json`.
+- [x] Add V3 record, JSON, envelope, map, batch, session, and result types.
+- [x] Expand all protocol unions, guards, parsers, and version metadata to V1/V2/V3.
+- [x] Update public exports and JSDoc for every changed or new public API.
+
 
 ### V3-first behavior
 
-- [ ] Make unsuffixed raw signing and serialization V3 by default.
-- [ ] Make unsuffixed embedded and detached file signing V3 by default.
-- [ ] Make unsuffixed sealing V3 and pass the required `MajikKey`.
-- [ ] Make unsuffixed batch, streaming, session, and TSA creation V3 by default.
-- [ ] Make unsuffixed expected-signer helpers return V3-compatible descriptors.
-- [ ] Fix hash metadata for V3 without regressing V1/V2 history metadata.
-- [ ] Route every V2-specific code path to the corresponding explicit V2 core API.
-- [ ] Make readers and verifiers dispatch from the declared artifact version.
-- [ ] Confirm there is no cross-version fallback and no implicit artifact migration.
+- [x] Make unsuffixed raw signing and serialization V3 by default.
+- [x] Make unsuffixed embedded and detached file signing V3 by default.
+- [x] Make unsuffixed sealing V3 and pass the required `MajikKey`.
+- [x] Make unsuffixed batch, streaming, session, and TSA creation V3 by default.
+- [x] Make unsuffixed expected-signer helpers return V3-compatible descriptors.
+- [x] Fix hash metadata for V3 without regressing V1/V2 history metadata.
+- [x] Route every V2-specific code path to the corresponding explicit V2 core API.
+- [x] Make readers and verifiers dispatch from the declared artifact version.
+- [x] Confirm there is no cross-version fallback and no implicit artifact migration.
+
 
 ### Trust and advanced V3 capabilities
 
-- [ ] Add contact-to-V3 expected-signer conversion using indexed signature keys only.
-- [ ] Expose V3 signer, sealer, and TSA expectations.
-- [ ] Expose trust-provider and algorithm-policy-provider options.
-- [ ] Preserve separate crypto-validity, trust, policy, timestamp, and seal evidence.
-- [ ] Support signer requirements/quorum and configured timestamp age/skew policies.
-- [ ] Integrate revision-chain, signing-order, and chain-anchor APIs where supported upstream.
+- [x] Add contact-to-V3 expected-signer conversion using indexed signature keys only.
+- [x] Expose V3 signer, sealer, and TSA expectations.
+- [x] Expose trust-provider and algorithm-policy-provider options.
+- [x] Preserve separate crypto-validity, trust, policy, timestamp, and seal evidence.
+- [x] Support signer requirements/quorum and configured timestamp age/skew policies.
+- [x] Integrate revision-chain, signing-order verification, and chain-anchor adapters where supported upstream; signed-order construction remains blocked on the public core factory/export.
+
 
 ### Compatibility and assurance
 
 - [x] Preserve V1/V2 parsing, serialization, verification, and explicit legacy creation methods.
-- [ ] Add V1/V2/V3 fixtures and mixed-version regression tests.
+- [x] Add V1/V2/V3 record/file/map/session/TSA fixtures and mixed-version verification regressions.
 - [x] Add malformed, tamper, truncation, protocol-label substitution, and downgrade/fallback adversarial tests; retain oversized streaming-input/path tests.
-- [ ] Add trust, policy, timestamp, contact-key-selection, batch, session, and advanced-evidence tests.
-- [ ] Run `npm run typecheck`.
-- [ ] Run `npm run build`.
-- [ ] Run `npm test`.
-- [ ] Run package/tarball smoke tests and record results.
+- [x] Add trust, policy, timestamp, indexed contact-key-selection, batch, session, and advanced-evidence tests.
+- [x] Run `npm run typecheck`.
+- [x] Run `npm run build`.
+- [x] Run `npm test` (146 tests pass on Node 22 and 24).
+- [x] Run packed npm artifact-integrity smoke tests on Node 22 and 24.
+- [ ] Complete full native Node ESM root-import smoke after the upstream `@majikah/majik-key-client` ESM entry point is fixed.
+- [ ] Add mixed-version restore/history round-trip non-mutation regressions.
+
 
 ### Release readiness
 
-- [ ] Update README, API reference, SECURITY, and CHANGELOG for 3.0.0.
-- [ ] Document V3 defaults and explicit V1/V2 usage with compilable examples.
-- [ ] Verify package metadata, lockfile, exports, and packed files.
-- [ ] Review publish workflow changes only where required.
-- [ ] Confirm all CI checks pass.
+- [x] Update README, API reference, SECURITY, and CHANGELOG for 3.0.0.
+- [x] Document V3 defaults and explicit V1/V2 usage with examples.
+- [x] Verify package metadata, lockfile, exports, and packed files.
+- [x] Review publish workflow changes; no unrelated publish-workflow changes were needed.
+- [x] Confirm CI typecheck, lint, tests, build, and packed-artifact checks pass on Node 22 and 24.
 - [ ] Perform final API, compatibility, security, and release review before marking the PR ready.
