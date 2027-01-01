@@ -42,3 +42,5 @@ export { DEFAULT_USER_APP_PREFERENCES } from "./core/client-state-manager";
 export * from "./core/utils/utilities";
 
 export * from "./core/backup/constants";
+
+export * from "./core/signature/v3-capabilities";
