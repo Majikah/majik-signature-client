@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,9 +43,7 @@ try {
   assert.equal(typeof filename, "string", "npm pack must produce a tarball");
 
   const consumerDirectory = join(temporaryDirectory, "consumer");
-  await import("node:fs/promises").then(({ mkdir }) =>
-    mkdir(consumerDirectory, { recursive: true }),
-  );
+  await mkdir(consumerDirectory, { recursive: true });
   await writeFile(
     join(consumerDirectory, "package.json"),
     JSON.stringify(
@@ -126,7 +124,21 @@ for (const method of requiredMethods) {
 `,
   );
 
-  runNpm(["exec", "--", "node", "smoke.mjs"], consumerDirectory);
+  const smoke = spawnSync(process.execPath, ["smoke.mjs"], {
+    cwd: consumerDirectory,
+    encoding: "utf8",
+    windowsHide: true,
+  });
+  if (smoke.error) throw smoke.error;
+  if (smoke.status !== 0) {
+    throw new Error(
+      [
+        `Packed consumer smoke test failed with status ${String(smoke.status)}`,
+        smoke.stdout,
+        smoke.stderr,
+      ].filter(Boolean).join("\n"),
+    );
+  }
   console.log("Packed npm artifact install and public-API smoke test passed.");
 } finally {
   await rm(temporaryDirectory, { recursive: true, force: true });
