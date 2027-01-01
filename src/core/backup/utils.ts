@@ -1,4 +1,4 @@
-import { MAJIK_SIGNATURE_BACKUP_MAGIC_SIZE } from "./constants";
+import { MAJIK_SIGNATURE_BACKUP_MAGIC_SIZE } from "./constants.js";
 
 /**
  * Prepends a magic-byte header to raw binary, returning a new Uint8Array.
