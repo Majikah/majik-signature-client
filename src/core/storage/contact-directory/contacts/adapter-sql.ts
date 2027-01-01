@@ -1,8 +1,8 @@
-import { MajikContactStorageAdapter, SerializedContactRecord } from "./_types";
-import { SQLiteDatabase } from "../../sql-db-manager";
+import { MajikContactStorageAdapter, SerializedContactRecord } from "./_types.js";
+import { SQLiteDatabase } from "../../sql-db-manager.js";
 
-import { MAJIKAH_SQL_TABLES } from "../../sql-schema";
-import { StorageQuery } from "../../storage-adapter";
+import { MAJIKAH_SQL_TABLES } from "../../sql-schema.js";
+import { StorageQuery } from "../../storage-adapter.js";
 
 export class SQLiteContactAdapter implements MajikContactStorageAdapter {
   constructor(private db: SQLiteDatabase) {}
