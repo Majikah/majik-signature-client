@@ -1,8 +1,8 @@
 // src/storage/adapters/log/sql-history-log-adapter.ts
-import { HistoryLogJSON } from "../../../log/core/types";
-import { SQLiteDatabase } from "../../sql-db-manager";
-import { MAJIKAH_SQL_TABLES } from "../../sql-schema";
-import { SQLiteLogAdapterBase, SQLiteLogColumn } from "../core/adapter-sql";
+import { HistoryLogJSON } from "../../../log/core/types.js";
+import { SQLiteDatabase } from "../../sql-db-manager.js";
+import { MAJIKAH_SQL_TABLES } from "../../sql-schema.js";
+import { SQLiteLogAdapterBase, SQLiteLogColumn } from "../core/adapter-sql.js";
 
 export class SQLiteHistoryLogAdapter extends SQLiteLogAdapterBase<HistoryLogJSON> {
   protected readonly tableName = MAJIKAH_SQL_TABLES.HISTORY_LOGS;
