@@ -3570,21 +3570,13 @@ export class MajikSignatureClient extends MajikKeyClient<
 
       if (explicitV2 || (options?.protocolVersion !== 1 &&
         (envelope instanceof Blob || envelope instanceof Uint8Array || envelope instanceof ArrayBuffer))) {
-        try {
-          const parsedEnvelope =
-            envelope instanceof MajikSignatureEnvelopeV2
-              ? envelope
-              : envelope instanceof Blob ||
-                  envelope instanceof Uint8Array ||
-                  envelope instanceof ArrayBuffer
-                ? await MajikSignatureEnvelopeV2.fromMJKSIG(envelope)
-                : MajikSignatureEnvelopeV2.fromJSON(envelope);
-          v2Envelope = this._hasV2PayloadSignature(parsedEnvelope)
-            ? parsedEnvelope
-            : undefined;
-        } catch (error) {
-          if (explicitV2) throw error;
-        }
+        // Inspect the detached container's declared version before parsing.
+        // A V2 MJKSIG payload is parsed strictly; malformed V2 data must never
+        // fall through to the V1 parser merely because its V2 decoder failed.
+        const parsedEnvelope = await this._getV2DetachedEnvelope(envelope);
+        v2Envelope = this._hasV2PayloadSignature(parsedEnvelope)
+          ? parsedEnvelope
+          : undefined;
       }
 
       if (v2Envelope) {
