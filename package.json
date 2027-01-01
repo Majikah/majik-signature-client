@@ -2,7 +2,7 @@
   "name": "@majikah/majik-signature-client",
   "type": "module",
   "description": "V3-first TypeScript client for Majik Signature, with version-aware V1/V2 compatibility, signer trust, contacts, history, stamps, and backups.",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "license": "Apache-2.0",
   "author": "Zelijah",
   "main": "./dist/index.js",
@@ -48,7 +48,7 @@
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "prepublishOnly": "npm run build",
-    "package": "npm run build && npm version patch && git push && git push --tags",
+    "package": "npm run build && npm pack",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:packed": "node scripts/packed-package-smoke.mjs"
@@ -58,7 +58,7 @@
     "@majikah/majik-contact": "^1.0.0",
     "@majikah/majik-file": "^2.0.1",
     "@majikah/majik-key": "^1.6.0",
-    "@majikah/majik-key-client": "^1.6.0",
+    "@majikah/majik-key-client": "^1.6.1",
     "@majikah/majik-signature": "^3.0.1",
     "cbor-x": "^1.6.12",
     "fflate": "^0.8.3"

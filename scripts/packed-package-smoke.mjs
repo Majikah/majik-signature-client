@@ -85,6 +85,31 @@ try {
     consumerDirectory,
   );
 
+
+  // Exercise the package root through Node's native ESM loader in a clean
+  // consumer. This covers this package and its complete runtime dependency graph.
+  const nativeImportSource = [
+    'import { MajikSignatureClient, MajikSignatureOrderV3 } from "@majikah/majik-signature-client";',
+    'if (typeof MajikSignatureClient !== "function") throw new Error("Missing MajikSignatureClient root export");',
+    'if (typeof MajikSignatureOrderV3 !== "function") throw new Error("Missing MajikSignatureOrderV3 root export");',
+    'console.log("Native Node ESM package-root import passed.");',
+  ].join("\\n");
+  const nativeImport = spawnSync(
+    process.execPath,
+    ["--input-type=module", "--eval", nativeImportSource],
+    { cwd: consumerDirectory, encoding: "utf8", windowsHide: true },
+  );
+  if (nativeImport.error) throw nativeImport.error;
+  if (nativeImport.status !== 0) {
+    throw new Error(
+      [
+        "Native Node ESM package-root import failed.",
+        nativeImport.stdout,
+        nativeImport.stderr,
+      ].filter(Boolean).join("\\n"),
+    );
+  }
+
   const packageRoot = join(
     consumerDirectory,
     "node_modules",
@@ -94,6 +119,7 @@ try {
   const packageMetadata = JSON.parse(
     await readFile(join(packageRoot, "package.json"), "utf8"),
   );
+  assert.equal(packageMetadata.version, "3.0.1");
   assert.equal(packageMetadata.type, "module");
   assert.equal(packageMetadata.main, "./dist/index.js");
 
@@ -183,9 +209,8 @@ try {
   }
 
   // Verify every relative runtime reference owned by this package resolves
-  // inside the packed dist tree. Full native Node root-import testing is deferred
-  // until @majikah/majik-key-client publishes an ESM-correct entry point; this
-  // check intentionally does not hide that upstream resolver limitation.
+  // inside the packed dist tree. The native root import above separately exercises
+  // Node resolution across all transitive runtime dependencies.
   const runtimeFiles = await collectJavaScriptFiles(distributionDirectory);
   assert.ok(runtimeFiles.length > 0, "packed dist must contain JavaScript files");
   const importPattern = /(?:from\s*|import\s*\(\s*)["'](\.[^"']+)["']/g;

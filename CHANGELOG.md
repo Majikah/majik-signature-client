@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.0.0 - Unreleased
+## 3.0.1 - 2027-01-01
 
 ### V3-first core integration (Phases A–C)
 
@@ -11,7 +11,7 @@
 - Preserve declared V1/V2/V3 MJKSMAP schemas when reading, verifying, streaming, or co-signing.
 - Add V3 signer/sealer/TSA expectations, contact-to-V3 signer adaptation, trust-provider and algorithm-policy options, timestamp trust, policy evaluation, and authenticated seal evidence.
 - Add client adapters for V3 revision-chain commitments, signed signing-order attestations, and seal-bound chain-anchor requests/evidence.
-- Add default-V3 and historical V1/V2 compatibility regressions; update API documentation for 3.0.0.
+- Add default-V3 and historical V1/V2 compatibility regressions; update API documentation for 3.0.1.
 
 ### Explicit legacy compatibility and assurance (Phases D–E)
 
@@ -22,7 +22,7 @@
 - Add compatibility and security regressions for V1/V2 raw/file/batch/session/TSA creation, mixed-version map parsing, truncated sidecars/manifests, protocol-label substitution, trusted-key mismatch, revision-chain tampering, and chain-anchor evidence binding.
 - Add a clean-consumer packed npm artifact smoke test to the Node 22/24 CI matrix and document the explicit legacy API surface and trust boundaries.
 - Re-export the core SDK 3.0.1 `MajikSignatureOrderV3` class and its JSON/verification types from the client package root; add JSON/CBOR round-trip, client-adapter verification, and tampered-order regressions.
-- Keep the native Node ESM root-import follow-up open: key-client 1.6.0's source entry still contains an extensionless relative re-export, so the published artifact must be checked before claiming strict Node ESM compatibility.
+- Add a real native Node ESM package-root import to the packed-consumer smoke test. Publication remains blocked until the upstream key-client ESM fix in [Majikah/majik-key-client#5](https://github.com/Majikah/majik-key-client/pull/5) is merged, version 1.6.1 is published, and the clean-consumer import passes on Node 22 and 24.
 - Adapt V3 re-signing to core 3.0.1's authenticated predecessor-chain requirement: re-signing now starts a fresh envelope while retaining prior signer/algorithm and quorum constraints unless replaced.
 - Forward the explicit `allowEmbeddedSigners` compatibility opt-in through both embedded and detached V3 verification; caller-trusted signer verification remains the default.
 

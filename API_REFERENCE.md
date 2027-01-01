@@ -1,6 +1,6 @@
 # API Reference
 
-This reference covers the V3-first public surface of `@majikah/majik-signature-client@3.0.0`. The package root is `@majikah/majik-signature-client`; the current upstream integration uses `@majikah/majik-signature@^3.0.1` and `@majikah/majik-key-client@^1.6.0`.
+This reference covers the V3-first public surface of `@majikah/majik-signature-client@3.0.1`. The package root is `@majikah/majik-signature-client`; the current upstream integration uses `@majikah/majik-signature@^3.0.1` and `@majikah/majik-key-client@^1.6.1`.
 
 ## Runtime requirement
 
@@ -8,7 +8,7 @@ Node.js **22.12.0 or newer** is required by the underlying SDKs. The client curr
 
 The client package's own emitted ESM modules use explicit relative `.js` specifiers. The key-client 1.6.0 source entry still re-exports `./majik-key-client` without a `.js` extension. Since that package builds as native ESM, strict Node resolution may still fail when importing the client root. The dependency upgrade does not establish that this limitation is fixed; keep a full native Node ESM smoke test outstanding until the published 1.6.0 artifact is checked.
 
-## 3.0.0 protocol contract
+## 3.0.1 protocol contract
 
 - Unsuffixed creation methods use V3: raw content, embedded/detached files, authenticated seals, MJKSMAP batches, SignRoom sessions, and TSA issuance.
 - Reading and verification dispatch according to the declared V1/V2/V3 record or manifest version. A failure is never retried under another protocol.

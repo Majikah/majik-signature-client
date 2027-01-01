@@ -22,13 +22,13 @@ The 2.1 release upgrades encrypted reusable signature stamps to `@majikah/majik-
 
 ## Installation
 
-Requires Node.js **22.12.0 or newer** and uses `@majikah/majik-signature@^3.0.1`, `@majikah/majik-key@^1.6.0`, and `@majikah/majik-key-client@^1.6.0`.
+Requires Node.js **22.12.0 or newer** and uses `@majikah/majik-signature@^3.0.1`, `@majikah/majik-key@^1.6.0`, and `@majikah/majik-key-client@^1.6.1`.
 
 ```bash
 npm install @majikah/majik-signature-client
 ```
 
-**Native Node ESM note:** this package's emitted relative imports use explicit `.js` specifiers. A full native Node import also loads `@majikah/majik-key-client@1.6.0`; its current source entry point still re-exports `./majik-key-client` without a `.js` extension. Because the upstream package builds as native ESM, strict Node resolution may still fail at that dependency. The upgrade does not by itself close the root-import issue; keep the native ESM smoke test outstanding until the published artifact is confirmed to use resolvable specifiers.
+**Native Node ESM release gate:** the packed-artifact smoke test performs an actual native Node import of the package root from a clean consumer. It requires `@majikah/majik-key-client@1.6.1`, whose ESM correction is tracked in [the upstream fix PR](https://github.com/Majikah/majik-key-client/pull/5). Do not publish 3.0.1 until that PR is merged, 1.6.1 is published, and the Node 22/24 packed-consumer checks pass.
 
 ## Initialize
 
@@ -342,7 +342,7 @@ Verification against an embedded key set is not equivalent to identity authentic
 
 Do not treat signed files as safe to open, render, extract, or execute. Apply application-level file-type, size, and authorization policy before processing. Keep private keys and recovery phrases secret, and avoid logging source contents or key material.
 
-See [API_REFERENCE.md](API_REFERENCE.md) for the public API surface, [V3_MIGRATION_PLAN.md](V3_MIGRATION_PLAN.md) for the 3.0.0 implementation scope, [SECURITY.md](SECURITY.md) for vulnerability reporting, and [CHANGELOG.md](CHANGELOG.md) for release notes.
+See [API_REFERENCE.md](API_REFERENCE.md) for the public API surface, [V3_MIGRATION_PLAN.md](V3_MIGRATION_PLAN.md) for the 3.0.1 release scope, [SECURITY.md](SECURITY.md) for vulnerability reporting, and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 [![Majik Signature](https://github.com/user-attachments/assets/b52e1732-d5a5-41ce-bcc7-a74555899b90)](https://majikah.solutions/products/majik-signature/download)
 
