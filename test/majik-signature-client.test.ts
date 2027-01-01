@@ -1675,10 +1675,15 @@ describe("MajikSignatureClient — comprehensive real-crypto unit/integration su
 
       expect(resultsA.valid).toBe(true);
       expect(resultsA.keySource).toBe("caller");
+      const otherSigner = resultsA.fileVerification?.results.find(
+        (entry) =>
+          "verification" in entry &&
+          entry.verification.signerId === keyB.fingerprint,
+      );
       expect(
-        resultsA.fileVerification?.results.find(
-          (entry) => entry.verification.signerId === keyB.fingerprint,
-        )?.keySource,
+        otherSigner && "keySource" in otherSigner
+          ? otherSigner.keySource
+          : undefined,
       ).toBe("embedded");
       expect(resultsB.valid).toBe(true);
       expect(resultsB.keySource).toBe("caller");
