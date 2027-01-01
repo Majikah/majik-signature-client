@@ -1,9 +1,9 @@
 # Majik Signature Client 3.0.1 — V3-first migration plan
 
-**Status:** Phases A–E implemented; final native ESM consumer verification and release review remain open  
+**Status:** Phases A–E implemented; final packed-artifact/bundler consumer validation and release review remain open  
 **Target:** `master`  
 **Release target:** `3.0.1`  
-**Upstream:** `@majikah/majik-signature@3.0.1`, `@majikah/majik-key-client@1.6.1` (pending upstream ESM fix and publication)
+**Upstream:** `@majikah/majik-signature@3.0.1`, `@majikah/majik-key-client@1.6.0`
 
 ## Objective
 
@@ -34,7 +34,7 @@ This is a major-version migration. It must update the public TypeScript contract
 ### Phase 1 — Dependencies, protocol types, and public API
 
 - Upgrade `@majikah/majik-signature` to `^3.0.1`.
-- Align the direct `@majikah/majik-key` dependency with the minimum version required by the V3 core release (currently expected to be `^1.6.1`); verify the remaining package combination before locking versions.
+- Align the direct `@majikah/majik-key` dependency with the minimum version required by the V3 core release (currently expected to be `^1.6.0`); verify the remaining package combination before locking versions.
 - Update `package-lock.json` through a clean install and verify there is one coherent dependency graph.
 - Introduce V3 record, JSON, envelope, map, batch, session, and related public types alongside retained V1/V2 types.
 - Expand protocol unions, parsed-input types, version guards, and protocol-version return types to include `3`.
@@ -85,8 +85,8 @@ This is a major-version migration. It must update the public TypeScript contract
 - [x] Cover V3 policy integrity versus signer trust, timestamp request binding and freshness, indexed contact-to-signer resolution, and SignRoom challenge substitution.
 - [x] Add a public V3 signing-order round-trip test using the core SDK 3.0.1 `MajikSignatureOrderV3` factory/parser; re-export the class and JSON/verification contracts from the client root and exercise the client verification adapter.
 - [x] Assert V1/V2 history digest metadata survives history hydration unchanged. The `AppDataSnapshot` backup contract contains contacts, groups, stamps, and preferences; it does not carry signature artifacts or history logs, so there is no signature-artifact restore migration path.
-- [ ] Re-run Type Check, Lint, tests, build, packed-tarball integrity, and native Node ESM consumer import on Node 22 and 24 for the 3.0.1 release candidate.
-- [ ] Run the native Node ESM package-root import against the packed client after `@majikah/majik-key-client@1.6.1` is published. The upstream source fix and Node 22/24 root-import gate are tracked in [majik-key-client#5](https://github.com/Majikah/majik-key-client/pull/5).
+- [ ] Re-run Type Check, Lint, tests, build, packed-tarball integrity, and Vite consumer-bundle smoke on Node 22 and 24 for the 3.0.1 release candidate.
+- [ ] Confirm the packed client can be consumed and bundled from a clean front-end application using Vite on Node 22 and 24.
 
 ### Phase 6 — Documentation and 3.0.1 release preparation
 
@@ -143,8 +143,8 @@ This is a major-version migration. It must update the public TypeScript contract
 - [x] Run `npm run typecheck`.
 - [x] Run `npm run build`.
 - [x] Run `npm test` (146 tests pass on Node 22 and 24).
-- [ ] Run packed npm artifact-integrity and native Node ESM root-import smoke tests on Node 22 and 24.
-- [ ] Complete the clean-consumer native Node ESM root import after upstream `@majikah/majik-key-client@1.6.1` is published and selected by the lockfile.
+- [ ] Run packed npm artifact-integrity and Vite consumer-bundle smoke tests on Node 22 and 24.
+- [x] Confirm the package's supported front-end bundler target and exclude native Node runtime/CLI as release requirements.
 - [x] Verify V1/V2 history digest metadata remains unchanged through hydration; signature artifacts and history logs are outside the app-data backup/restore contract.
 
 

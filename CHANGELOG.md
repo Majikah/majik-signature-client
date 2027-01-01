@@ -4,7 +4,7 @@
 
 ### V3-first core integration (Phases A–C)
 
-- Upgrade to `@majikah/majik-signature@^3.0.1`, align `@majikah/majik-key@^1.6.0`, and upgrade the base `@majikah/majik-key-client` dependency to `^1.6.1`.
+- Upgrade to `@majikah/majik-signature@^3.0.1`, align `@majikah/majik-key@^1.6.0`, and keep the base `@majikah/majik-key-client` dependency aligned at `^1.6.0`.
 - Make unsuffixed content, embedded/detached file, seal, batch/MJKSMAP, SignRoom session, and TSA creation APIs V3-first.
 - Extend record JSON/CBOR parsing and hash metadata to V1/V2/V3 while preserving version-specific wire records.
 - Route V1/V2 compatibility workflows through explicit legacy core APIs and never retry a declared-version failure under another protocol.
@@ -22,7 +22,7 @@
 - Add compatibility and security regressions for V1/V2 raw/file/batch/session/TSA creation, mixed-version map parsing, truncated sidecars/manifests, protocol-label substitution, trusted-key mismatch, revision-chain tampering, and chain-anchor evidence binding.
 - Add a clean-consumer packed npm artifact smoke test to the Node 22/24 CI matrix and document the explicit legacy API surface and trust boundaries.
 - Re-export the core SDK 3.0.1 `MajikSignatureOrderV3` class and its JSON/verification types from the client package root; add JSON/CBOR round-trip, client-adapter verification, and tampered-order regressions.
-- Add a real native Node ESM package-root import to the packed-consumer smoke test. Publication remains blocked until the upstream key-client ESM fix in [Majikah/majik-key-client#5](https://github.com/Majikah/majik-key-client/pull/5) is merged, version 1.6.1 is published, and the clean-consumer import passes on Node 22 and 24.
+- Add a Vite consumer-bundle smoke test that installs the packed npm tarball in a clean front-end consumer and bundles the public package root with its transitive dependencies.
 - Adapt V3 re-signing to core 3.0.1's authenticated predecessor-chain requirement: re-signing now starts a fresh envelope while retaining prior signer/algorithm and quorum constraints unless replaced.
 - Forward the explicit `allowEmbeddedSigners` compatibility opt-in through both embedded and detached V3 verification; caller-trusted signer verification remains the default.
 

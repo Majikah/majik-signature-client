@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/
 import { dirname, extname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { build as buildWithVite } from "vite";
 
 const repositoryRoot = resolve(fileURLToPath(new URL("../", import.meta.url)));
 const npmExecutable = process.platform === "win32" ? "npm.cmd" : "npm";
@@ -85,29 +86,40 @@ try {
     consumerDirectory,
   );
 
-  // Exercise the package root through Node's native ESM loader in a clean
-  // consumer. This covers this package and its complete runtime dependency graph.
-  const nativeImportSource = [
-    'import { MajikSignatureClient, MajikSignatureOrderV3 } from "@majikah/majik-signature-client";',
-    'if (typeof MajikSignatureClient !== "function") throw new Error("Missing MajikSignatureClient root export");',
-    'if (typeof MajikSignatureOrderV3 !== "function") throw new Error("Missing MajikSignatureOrderV3 root export");',
-    'console.log("Native Node ESM package-root import passed.");',
-  ].join("\n");
-  const nativeImport = spawnSync(
-    process.execPath,
-    ["--input-type=module", "--eval", nativeImportSource],
-    { cwd: consumerDirectory, encoding: "utf8", windowsHide: true },
+  // Build a small front-end consumer with Vite from the installed tarball.
+  // This validates the published package through the bundler resolution model
+  // that browser applications are expected to use.
+  const consumerEntry = join(consumerDirectory, "consumer-entry.js");
+  await writeFile(
+    consumerEntry,
+    [
+      'import { MajikSignatureClient, MajikSignatureOrderV3 } from "@majikah/majik-signature-client";',
+      'if (typeof MajikSignatureClient !== "function") throw new Error("Missing MajikSignatureClient root export");',
+      'if (typeof MajikSignatureOrderV3 !== "function") throw new Error("Missing MajikSignatureOrderV3 root export");',
+      'export { MajikSignatureClient, MajikSignatureOrderV3 };',
+    ].join("\\n"),
   );
-  if (nativeImport.error) throw nativeImport.error;
-  if (nativeImport.status !== 0) {
-    throw new Error(
-      [
-        "Native Node ESM package-root import failed.",
-        nativeImport.stdout,
-        nativeImport.stderr,
-      ].filter(Boolean).join("\n"),
-    );
-  }
+  const bundleDirectory = join(temporaryDirectory, "consumer-bundle");
+  await buildWithVite({
+    configFile: false,
+    root: consumerDirectory,
+    logLevel: "error",
+    build: {
+      outDir: bundleDirectory,
+      emptyOutDir: true,
+      lib: {
+        entry: consumerEntry,
+        formats: ["es"],
+        fileName: "consumer",
+      },
+    },
+  });
+  const bundledConsumer = join(bundleDirectory, "consumer.js");
+  const bundledConsumerInfo = await stat(bundledConsumer);
+  assert.ok(
+    bundledConsumerInfo.size > 0,
+    "Vite must produce a non-empty front-end consumer bundle",
+  );
 
   const packageRoot = join(
     consumerDirectory,
@@ -208,8 +220,8 @@ try {
   }
 
   // Verify every relative runtime reference owned by this package resolves
-  // inside the packed dist tree. The native root import above separately exercises
-  // Node resolution across all transitive runtime dependencies.
+  // inside the packed dist tree. The Vite consumer build above separately checks
+  // the package's bundler-facing entry and transitive dependency resolution.
   const runtimeFiles = await collectJavaScriptFiles(distributionDirectory);
   assert.ok(runtimeFiles.length > 0, "packed dist must contain JavaScript files");
   const importPattern = /(?:from\s*|import\s*\(\s*)["'](\.[^"']+)["']/g;

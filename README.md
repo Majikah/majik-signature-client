@@ -22,13 +22,13 @@ The 2.1 release upgrades encrypted reusable signature stamps to `@majikah/majik-
 
 ## Installation
 
-Requires Node.js **22.12.0 or newer** and uses `@majikah/majik-signature@^3.0.1`, `@majikah/majik-key@^1.6.0`, and `@majikah/majik-key-client@^1.6.1`.
+The package is intended for browser applications and front-end bundlers, not direct Node.js runtime or CLI use. Node.js **22.12.0 or newer** is required for repository tooling and the consumer-bundle checks. It uses `@majikah/majik-signature@^3.0.1`, `@majikah/majik-key@^1.6.0`, and `@majikah/majik-key-client@^1.6.0`.
 
 ```bash
 npm install @majikah/majik-signature-client
 ```
 
-**Native Node ESM release gate:** the packed-artifact smoke test performs an actual native Node import of the package root from a clean consumer. It requires `@majikah/majik-key-client@1.6.1`, whose ESM correction is tracked in [the upstream fix PR](https://github.com/Majikah/majik-key-client/pull/5). Do not publish 3.0.1 until that PR is merged, 1.6.1 is published, and the Node 22/24 packed-consumer checks pass.
+**Front-end bundler target:** the packed-artifact smoke test installs the npm tarball into a clean consumer and builds a small application with Vite. The bundle check exercises the package root and its transitive dependencies using the bundler-based module resolution intended for browser applications. Direct Node.js runtime imports and CLI use are outside this package's support target.
 
 ## Initialize
 

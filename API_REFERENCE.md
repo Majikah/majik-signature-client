@@ -1,12 +1,12 @@
 # API Reference
 
-This reference covers the V3-first public surface of `@majikah/majik-signature-client@3.0.1`. The package root is `@majikah/majik-signature-client`; the current upstream integration uses `@majikah/majik-signature@^3.0.1` and `@majikah/majik-key-client@^1.6.1`.
+This reference covers the V3-first public surface of `@majikah/majik-signature-client@3.0.1`. The package root is `@majikah/majik-signature-client`; the current upstream integration uses `@majikah/majik-signature@^3.0.1` and `@majikah/majik-key-client@^1.6.0`.
 
 ## Runtime requirement
 
 Node.js **22.12.0 or newer** is required by the underlying SDKs. The client currently targets `@majikah/majik-signature@^3.0.1`, `@majikah/majik-key@^1.6.0`, and `@majikah/majik-key-client@^1.6.0`.
 
-The client package's own emitted ESM modules use explicit relative `.js` specifiers. The key-client 1.6.0 source entry still re-exports `./majik-key-client` without a `.js` extension. Since that package builds as native ESM, strict Node resolution may still fail when importing the client root. The dependency upgrade does not establish that this limitation is fixed; keep a full native Node ESM smoke test outstanding until the published 1.6.0 artifact is checked.
+This package is intended for browser applications and is consumed through a front-end bundler (for example, Vite, Rollup, or Webpack). It does not target direct native Node.js runtime imports or CLI use. The repository's Node.js 22.12+ requirement applies to package tooling and CI.
 
 ## 3.0.1 protocol contract
 

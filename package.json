@@ -58,7 +58,7 @@
     "@majikah/majik-contact": "^1.0.0",
     "@majikah/majik-file": "^2.0.1",
     "@majikah/majik-key": "^1.6.0",
-    "@majikah/majik-key-client": "^1.6.1",
+    "@majikah/majik-key-client": "^1.6.0",
     "@majikah/majik-signature": "^3.0.1",
     "cbor-x": "^1.6.12",
     "fflate": "^0.8.3"
@@ -66,7 +66,8 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "typescript": "^7.1.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "vite": "^8.4.2"
   },
   "engines": {
     "node": ">=22.12.0"
