@@ -107,12 +107,12 @@ const verified = await client.verifyFile(signed.blob, {
 
 if (verified.valid) {
   console.log(verified.fileVerification?.policyIntegrity);
-  console.log(verified.fileVerification?.versionChainIntegrity);
+  console.log(verified.fileVerification?.policyEvaluation);
   console.log(verified.fileVerification?.sealIntegrity);
 }
 ```
 
-For full-envelope trust verification, pass all trusted participants through `expectedSigners`. When a specific `expectedSignerId` is selected, that signer is checked against caller-supplied trusted keys while the remaining signatures are checked against their embedded keys for cryptographic and envelope integrity; their individual results retain `keySource: "embedded"`. Without a selected signer, every signer must be in the trusted set unless `allowEmbeddedSigners: true` is explicitly enabled.
+For V3, external trust and policy are explicit. Supply trusted participants through `expectedSigners`, or use a `trustProvider` to resolve signer identity. Configure `requireTrustedSigners`, `expectedSealer`, `expectedTsa`, `requiredSigners`, `quorum`, and timestamp age/skew limits according to your application policy. Embedded keys alone establish only cryptographic self-consistency, not real-world identity.
 
 ```typescript
 const trustedSigners = [
@@ -156,16 +156,15 @@ The V2-specific accessors keep arbitrary key IDs and tagged hashes intact:
 - `getV2Allowlist()` and `getV2Signatories()`
 - `expectedSignerV2FromKey()` and `buildExpectedSignersV2()`
 
-The existing `getAllowlist()`, `getSignatories()`, and related V1-shaped helpers remain available as compatibility projections. They only represent a V2 signer when its key set can be losslessly projected to the legacy Ed25519 + ML-DSA-87 shape. Use the V2 accessors for other algorithms.
+The unsuffixed `getAllowlist()`, `getSignatories()`, `getAllSignatories()`, `getIssuer()`, and `getEnvelopeInfo()` return V3-native algorithm-indexed signer data for V3 envelopes, and legacy shapes for V1/V2 artifacts. Use `getV3Allowlist()`, `getV3Signatories()`, and `getV3EnvelopeInfo()` when the caller needs explicit V3 contracts. The `getV2*` accessors remain V2-only.
 
 ### File versions, policies, and seals
 
 V3 file envelopes authenticate signer and algorithm policy commitments, signer trust, timestamps, and issuer-bound seal snapshots.
 
-- `verifyFile()` returns the full V2 result, including per-signer results, key source, policy integrity, version-chain integrity, and seal integrity.
-- `verifyFileChain()` exposes those V2 integrity checks and latest-file signature results.
-- `seal()`, `verifySeal()`, `getSealInfo()`, and `isSealed()` dispatch across V1 and V2.
-- `verifyFileRevisions()` and `verifyFileRevisionsDetached()` support both protocols. V2 verifies the actual bytes of each supplied historical revision through the core SDK; V1 retains its legacy revision-verification path.
+- `verifyFile()` returns V3 cryptographic validity, signer/sealer/TSA trust, policy evaluation, timestamp trust, seal integrity, and per-signer evidence.
+- `verifyFileChain()` and the legacy revision-set methods remain for V1/V2; V3 revision continuity is verified through `verifyRevisionChain()` using authenticated `versionChainHash` commitments.
+- `seal()` creates an authenticated V3 seal using the selected `MajikKey`; `verifySeal()`, `getSealInfo()`, and `isSealed()` dispatch across V1/V2/V3.
 
 `stripSignature()` dispatches across V1/V2/V3 and delegates format-aware unsigned-byte extraction to the matching core implementation.
 
@@ -173,11 +172,10 @@ V3 file envelopes authenticate signer and algorithm policy commitments, signer t
 
 The client wraps V3 request-bound TSA issuance, attachment, and verification:
 
-- `signTSA()` issues a token using a local TSA signing account.
-- `attachTSA()` attaches a V2 token to a V2 signature record.
-- `verifyTSA()` validates token consistency and, when supplied, the trusted TSA key.
+- `signTSA()` issues a request-bound V3 token using a local TSA signing account.
+- `attachTSA()` and `verifyTSA()` support V3 token attachment and trust verification. Use `signTSAV2()` and `verifyTSAV2()` for V2.
 
-V2 SignRoom support is available through `signSessionFile()` and `verifySessionFile()`. Verification requires caller-supplied session contexts and trusted participant keys. Session-context and TSA trust results are retained in the SDK response.
+V3 SignRoom support is available through `signSessionFile()`, `signSessionFileEmbedded()`, `verifySessionFile()`, and `verifySessionFileEmbedded()`. Explicit V2 compatibility methods are `signSessionFileV2()` and `verifySessionFileV2()`. Verification requires caller-supplied session contexts and trusted participant keys.
 
 Experimental image-stamp inspection uses the SDK's `@majikah/majik-signature/experimental/stamp` export. The client's encrypted reusable stamp manager remains a separate ML-KEM-backed storage feature.
 
@@ -230,7 +228,7 @@ const result = await client.signBatchDetachedStream(
     mimeType: file.blob.type,
   })),
   {
-    mode: "map",
+    
     onProgress(progress) {
       console.log(progress.path, progress.bytesProcessed, progress.totalBytes);
     },
