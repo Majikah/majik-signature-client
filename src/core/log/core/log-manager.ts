@@ -4,10 +4,10 @@ import {
   MajikStorageAdapter,
   StorageQuery,
   StorageSource,
-} from "../../storage/storage-adapter";
-import { BaseLog } from "./log-entry";
-import { BaseLogJSON } from "./types";
-import { LogType } from "./enums";
+} from "../../storage/storage-adapter.js";
+import { BaseLog } from "./log-entry.js";
+import { BaseLogJSON } from "./types.js";
+import { LogType } from "./enums.js";
 
 class LogManagerError extends Error {
   cause?: unknown;
