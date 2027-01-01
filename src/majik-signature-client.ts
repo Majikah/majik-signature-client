@@ -3874,7 +3874,7 @@ export class MajikSignatureClient extends MajikKeyClient<
     finalFile: FileLike,
     revisions: FileLike[],
     options?: {
-      protocolVersion?: 1 | 2;
+      protocolVersion?: 1 | 2 | 3;
       mimeType?: string;
       now?: Date;
       expectedSigners?: readonly SignerRef[];
@@ -3931,9 +3931,9 @@ export class MajikSignatureClient extends MajikKeyClient<
   async verifyFileRevisionsDetached(
     finalFile: FileLike,
     revisions: FileLike[],
-    envelope: EnvelopeInput | EnvelopeInputV2,
+    envelope: EnvelopeInput | EnvelopeInputV2 | EnvelopeInputV3,
     options?: {
-      protocolVersion?: 1 | 2;
+      protocolVersion?: 1 | 2 | 3;
       mimeType?: string;
       now?: Date;
       expectedSigners?: readonly SignerRef[];
