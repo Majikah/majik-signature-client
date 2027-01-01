@@ -1,4 +1,4 @@
-import { MajikContactStorageAdapter, SerializedContactRecord } from "./_types";
+import { MajikContactStorageAdapter, SerializedContactRecord } from "./_types.js";
 
 
 export class InMemoryContactAdapter implements MajikContactStorageAdapter {
