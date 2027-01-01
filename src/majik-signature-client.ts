@@ -24,10 +24,14 @@ import {
   MajikSignature as MajikSignatureCore,
   MajikSignatureRecordV1 as MajikSignature,
   MajikSignatureRecordV2,
+  MajikSignatureRecordV3,
   MajikSignatureEnvelope,
   MajikSignatureEnvelopeV2,
+  MajikSignatureEnvelopeV3,
   MajikSignatureMap,
   MajikSignatureMapV2,
+  MajikSignatureMapV3,
+  MajikSignatureProtocolImplementations,
   MajikSignatureEmbedV2,
   MajikSignatureSessionV2,
   MajikHash,
@@ -44,14 +48,18 @@ import type {
   EnvelopeInfo,
   EnvelopeInput,
   EnvelopeInputV2,
+  EnvelopeInputV3,
   ExpectedSigner,
   ExpectedSignerV2,
+  ExpectedSignerV3,
   FileLike,
   FileVerifyResult,
   FileVerificationV2,
+  FileVerificationV3,
   FileSignatureVerificationV2,
   MajikSignatureJSON,
   MajikSignatureV2JSON,
+  MajikSignatureV3JSON,
   MajikSignerPublicKeys,
   MajikTimestamp,
   MajikTimestampV2,
@@ -70,16 +78,29 @@ import type {
   SignOptionsV2,
   VerificationResult,
   VerificationResultV2,
+  VerificationResultV3,
+  VerifyOptionsV3,
+  MajikSignatureSignOptionsV3,
   HashAlgorithmId,
   MajikHashJSON,
   SignFileV2Options,
   SignFileV2Result,
   SignFileDetachedV2Result,
+  SignFileV3Options,
+  SignFileV3Result,
+  SignFileDetachedV3Result,
+  VerifyFileV3Options,
   SessionFileSignOptionsV2,
   SessionFileVerifyOptionsV2,
   SessionFileVerificationResultV2,
+  SessionFileVerificationResultV3,
+  SignRoomSignFileV3Options,
+  SignRoomVerifyFileV3Options,
   MajikTSARequestV2,
+  MajikTSARequestV3,
+  MajikTimestampV3,
   SignTSAOptionsV2,
+  SignTSAOptionsV3,
   EnvelopePolicyOptionsV2,
   FileVersionV2Input,
   BatchFileInputV2,
@@ -93,7 +114,19 @@ import type {
   BatchStreamingVerifyOptionsV2,
   FileVerifyResultV2,
   BatchVerifySummaryV2,
+  BatchFileInputV3,
+  SignBatchMapV3Options,
+  SignBatchMapV3Result,
+  StreamingBatchFileInputV3,
+  BatchStreamingOptionsV3,
+  BatchVerifyFileInputV3,
+  BatchVerifyOptionsV3,
+  BatchMapVerificationV3,
+  StreamingBatchVerifyInputV3,
+  BatchStreamingVerifyOptionsV3,
+  BatchVerifySummaryV3,
   MjksMapV2JSON,
+  MjksMapV3JSON,
   MjksMapEntryV2,
   MjksMapJSON,
 } from "@majikah/majik-signature";
@@ -101,6 +134,7 @@ import { MajikImageSignature } from "@majikah/majik-signature/experimental/stamp
 import { arrayToBase64, base64ToUint8Array } from "./core/utils/utilities";
 import {
   isV2SignatureRecord,
+  isV3SignatureRecord,
   parseSignatureRecord,
   signatureHashMetadata,
   historyDigestMetadata,
@@ -178,9 +212,9 @@ import {
 
 export type MajikClientSignature = ClientSignatureRecord;
 export type MajikClientSignatureJSON = ClientSignatureJSON;
-export type ClientSignOptions = (SignOptions & SignOptionsV2) & {
-  /** Defaults to V2. Select V1 only when legacy wire compatibility is required. */
-  protocolVersion?: 1 | 2;
+export type ClientSignOptions = (SignOptions & SignOptionsV2 & MajikSignatureSignOptionsV3) & {
+  /** Defaults to V3. Select V1 or V2 only for an explicit legacy wire format. */
+  protocolVersion?: 1 | 2 | 3;
 };
 
 
@@ -250,7 +284,7 @@ export interface SignResult {
   /** Signature produced by the signing operation. */
   signature: ClientSignatureRecord;
   /** Wire protocol version of the signature. */
-  protocolVersion: 1 | 2;
+  protocolVersion: 1 | 2 | 3;
   /** Identifier of the signer associated with the signature. */
   signerId: string;
   /** Stable content digest protected by the signature. */
@@ -270,7 +304,7 @@ export interface SignResult {
  * signer can be resolved from the local contact directory.
  */
 export interface VerifyResult extends VerificationResult {
-  /** V2 digest algorithm, retained separately from the compatibility string digest. */
+  /** V2/V3 digest algorithm, retained separately from the compatibility string digest. */
   contentHashAlgorithm?: HashAlgorithmId;
   /** Full algorithm-tagged V2 digest. */
   contentHashEntry?: MajikHashJSON;
@@ -280,6 +314,28 @@ export interface VerifyResult extends VerificationResult {
   keySource?: "caller" | "embedded";
   /** Optional human-readable signer label resolved from the contact directory. */
   signerLabel?: string;
+  /** V3's cryptographic result, preserved separately from trust and policy evidence. */
+  cryptographicallyValid?: boolean;
+  /** Whether the caller's V3 trust requirements were satisfied. */
+  trusted?: boolean;
+  /** Whether original file content was checked rather than only signed commitments. */
+  contentVerified?: boolean;
+  /** V3 verification mode when file/envelope verification applies. */
+  verificationMode?: "content" | "commitment";
+  /** V3 policy commitment validation result. */
+  policyIntegrity?: FileVerificationV3["policyIntegrity"];
+  /** V3 required-signer and quorum evaluation. */
+  policyEvaluation?: FileVerificationV3["policyEvaluation"];
+  /** V3 authenticated seal verification result. */
+  sealIntegrity?: FileVerificationV3["sealIntegrity"];
+  /** Per-signer V3 trust, key-source, algorithm-policy, and timestamp evidence. */
+  signerVerifications?: FileVerificationV3["results"];
+  /** V3 timestamp trust aggregate. */
+  timestampTrustSatisfied?: boolean;
+  timestampCount?: number;
+  trustedTimestampCount?: number;
+  /** V3 algorithm lifecycle policy evaluation. */
+  algorithmPolicy?: VerificationResultV3["algorithmPolicy"];
 }
 
 /**
@@ -304,7 +360,7 @@ export interface MajikSignatureClientJSON {
  * A reference may be an owned `MajikKey`, an `ExpectedSigner`, or a contact
  * identifier resolved through the local directory.
  */
-export type SignerRef = MajikKey | ExpectedSigner | ExpectedSignerV2 | { contactId: string };
+export type SignerRef = MajikKey | ExpectedSigner | ExpectedSignerV2 | ExpectedSignerV3 | { contactId: string };
 
 /**
  *  Accepted input forms for MJKS map operations.
@@ -312,13 +368,15 @@ export type SignerRef = MajikKey | ExpectedSigner | ExpectedSignerV2 | { contact
 export type MjksMapInput =
   | MajikSignatureMap
   | MajikSignatureMapV2
+  | MajikSignatureMapV3
   | MjksMapJSON
   | MjksMapV2JSON
+  | MjksMapV3JSON
   | Blob
   | Uint8Array;
 
-/** V1/V2 selector for manifest operations; V2 is the default. */
-export type MjksMapProtocolVersion = 1 | 2;
+/** V1/V2/V3 selector for explicit map compatibility; unsuffixed operations default to V3. */
+export type MjksMapProtocolVersion = 1 | 2 | 3;
 
 /** Options for buffered map verification with protocol-aware trusted key resolution. */
 export interface MjksMapVerifyOptions extends BatchVerifyOptions {
@@ -364,6 +422,14 @@ export interface MjksMapVerifyResult {
   trustedKeys: boolean;
 }
 
+/** Structured verification summary for V3 authenticated manifests. */
+export interface MjksMapVerifyResultV3 {
+  results: BatchMapVerificationV3["results"];
+  summary: BatchVerifySummaryV3;
+  missingFromBatch: string[];
+  trustedKeys: boolean;
+}
+
 /** Structured verification summary for algorithm-agile V2 manifests. */
 export interface MjksMapVerifyResultV2 {
   results: FileVerifyResultV2[];
@@ -372,7 +438,7 @@ export interface MjksMapVerifyResultV2 {
   trustedKeys: boolean;
 }
 
-/** Client batch signing options. V2 is the default; V1 requires an explicit selection. */
+/** Client batch signing options. V3 is the default; V1/V2 require explicit selection. */
 export interface ClientBatchSignOptions {
   protocolVersion?: MjksMapProtocolVersion;
   accountId?: string;
@@ -383,13 +449,13 @@ export interface ClientBatchSignOptions {
   timestamp?: string;
   validUntil?: string;
   message?: string;
-  expectedSigners?: readonly (ExpectedSigner | ExpectedSignerV2)[];
+  expectedSigners?: readonly (ExpectedSigner | ExpectedSignerV2 | ExpectedSignerV3)[];
   algorithms?: readonly KeyId[];
   hashAlgorithm?: HashAlgorithmId;
   policy?: EnvelopePolicyOptionsV2;
 }
 
-/** Client streaming batch options shared by the V1 and V2 implementations. */
+/** Client streaming batch options shared by the legacy and V3 implementations. */
 export interface ClientBatchStreamingOptions extends ClientBatchSignOptions {
   streaming?: BatchStreamingOptionsV2["streaming"];
   onProgress?: BatchStreamingOptionsV2["onProgress"];
