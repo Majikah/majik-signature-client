@@ -4767,6 +4767,7 @@ export class MajikSignatureClient extends MajikKeyClient<
       try {
         const legacyRecords = await MajikSignature.extractFrom(file, options);
         if (legacyRecords.length > 0) return null;
+        if (!(await MajikSignature.isSigned(file, options))) return null;
       } catch {
         // Preserve the V2 parser's error when neither protocol recognizes it.
       }
@@ -4796,6 +4797,7 @@ export class MajikSignatureClient extends MajikKeyClient<
       try {
         const legacy = await MajikSignature.extractFrom(file, options);
         if (legacy.length > 0) return null;
+        if (!(await MajikSignature.isSigned(file, options))) return null;
       } catch {
         // No older protocol positively recognized the file.
       }
@@ -5546,12 +5548,14 @@ export class MajikSignatureClient extends MajikKeyClient<
           mimeType: options?.mimeType,
         });
         const seal = v3Envelope?.seal;
-        if (seal) {
-          return {
-            sealHash: `${seal.snapshotHash.alg}:${seal.snapshotHash.hash}`,
-            sealTimestamp: seal.timestamp,
-            sealedBy: seal.sealedBy,
-          };
+        if (v3Envelope) {
+          return seal
+            ? {
+                sealHash: `${seal.snapshotHash.alg}:${seal.snapshotHash.hash}`,
+                sealTimestamp: seal.timestamp,
+                sealedBy: seal.sealedBy,
+              }
+            : null;
         }
         if (options?.protocolVersion === 3) return null;
       }
