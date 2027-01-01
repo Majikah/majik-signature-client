@@ -8,7 +8,7 @@
 
 **Majik Signature Client** is the high-level TypeScript client for the Majikah signing stack. It extends `MajikKeyClient` with signature workflows, contact and group management, history, backups, and encrypted reusable stamp assets.
 
-Version 2.0 uses **Majik Signature V2 by default** for new content and file signatures. V1 records remain readable and verifiable, and V1 creation is available through an explicit protocol option.
+Version 3.0 makes **Majik Signature V3 the default** for new content signatures, embedded and detached file signatures, authenticated seals, batch manifests, SignRoom sessions, and TSA workflows. V1 and V2 records remain readable and verifiable; legacy creation remains available through explicit versioned helpers or `protocolVersion: 1 | 2`.
 
 The 2.1 release upgrades encrypted reusable signature stamps to `@majikah/majik-file@2.0.0`. New stamps use **MJKB V4** by default. Existing V1–V3 stamp binaries remain restorable and decryptable, including legacy stamp metadata records that predate `schema_version`; hydration does not force a bulk re-encryption of stored stamps.
 
@@ -22,7 +22,7 @@ The 2.1 release upgrades encrypted reusable signature stamps to `@majikah/majik-
 
 ## Installation
 
-Requires Node.js **22.12.0 or newer**, matching the runtime requirement of Majik Signature 2.3.0.
+Requires Node.js **22.12.0 or newer** and uses `@majikah/majik-signature@^3.0.0`.
 
 ```bash
 npm install @majikah/majik-signature-client
@@ -41,17 +41,17 @@ const client = await MajikSignatureClient.create({
 });
 ```
 
-## V2 signing and verification
+## V3 signing and verification
 
 ### Sign content
 
-New signatures are V2 unless `protocolVersion: 1` is requested.
+New signatures use V3 by default. Use `protocolVersion: 1` or `protocolVersion: 2` only when deliberately creating a historical wire format.
 
 ```typescript
 const { signature, serialized, contentHash, contentHashAlgorithm } =
   await client.signAndSerialize("Approve release 2.0");
 
-console.log(signature.version); // 2
+console.log(signature.version); // 3
 console.log(contentHashAlgorithm); // e.g. SHA-256
 ```
 
@@ -59,21 +59,21 @@ The client exposes the full algorithm-tagged digest as `contentHashEntry` on `Si
 
 ### Signature record serialization
 
-The client uses the core SDK's version-aware record parser. Base64 JSON and raw JSON records are dispatched by their declared schema version; CBOR records can be decoded with the same V1/V2 dispatch:
+The client uses the core SDK's version-aware record parser. Base64 JSON and raw JSON records are dispatched by their declared schema version; CBOR records use the same V1/V2/V3 dispatch:
 
 ```typescript
 const record = client.deserializeSignature(serializedBase64);
 const binaryRecord = client.deserializeSignatureCBOR(signatureCbor);
 
-console.log(client.getSignatureProtocolVersion(record)); // 1 or 2
+console.log(client.getSignatureProtocolVersion(record)); // 1, 2, or 3
 ```
 
-Malformed and unsupported versions are rejected. A failed V2 parse or verification is never retried through V1.
+Malformed and unsupported versions are rejected. A failed parse, verification, trust check, or policy check is never retried under another protocol version.
 
 
 ### Verify content
 
-Verification is asynchronous because V2 verification may involve multiple signature algorithms.
+Verification is asynchronous. V3 results distinguish cryptographic validity from trust, policy, timestamp, and seal evidence.
 
 ```typescript
 const trustedSigner = MajikSignatureClient.expectedSignerFromKey(trustedMajikKey);
@@ -89,11 +89,11 @@ if (result.valid) {
 }
 ```
 
-For V2, provide an `ExpectedSignerV2` built from a trusted key source. When no trusted public key is supplied, verification can use the record's embedded keys; the result reports `keySource: "embedded"`. Embedded keys establish self-consistency, not a real-world identity.
+For V3, provide an `ExpectedSignerV3` built from a trusted key source or configure a `trustProvider`. Embedded keys can support cryptographic self-consistency, but do not establish a real-world identity. Inspect `cryptographicallyValid`, `trusted`, per-signer trust evaluations, and policy evidence separately.
 
 ### File signing
 
-Embedded and detached file signing also default to V2.
+Embedded and detached file signing default to V3.
 
 ```typescript
 const signed = await client.signFile(file, {
@@ -127,7 +127,7 @@ const verified = await client.verifyFile(signed.blob, {
 
 ### Immutable signature profiles
 
-The core SDK exports immutable algorithm presets from `@majikah/majik-signature`. Pass one through the client's V2 `algorithms` option:
+The core SDK exports immutable algorithm presets from `@majikah/majik-signature`. Pass one through the client's V3 `algorithms` option:
 
 ```typescript
 import {
@@ -148,30 +148,30 @@ const detached = await client.signFileDetached(file);
 await saveFile("document.mjksig", detached.mjksig);
 ```
 
-### V2 envelope and signer information
+### V2 compatibility accessors
 
 The V2-specific accessors keep arbitrary key IDs and tagged hashes intact:
 
 - `getV2Envelope()` and `getV2EnvelopeInfo()`
 - `getV2Allowlist()` and `getV2Signatories()`
-- `expectedSignerFromKey()` and `buildExpectedSignersV2()`
+- `expectedSignerV2FromKey()` and `buildExpectedSignersV2()`
 
 The existing `getAllowlist()`, `getSignatories()`, and related V1-shaped helpers remain available as compatibility projections. They only represent a V2 signer when its key set can be losslessly projected to the legacy Ed25519 + ML-DSA-87 shape. Use the V2 accessors for other algorithms.
 
 ### File versions, policies, and seals
 
-V2 file envelopes support algorithm-tagged content hashes, unified signer/algorithm policies, and file-version chain commitments.
+V3 file envelopes authenticate signer and algorithm policy commitments, signer trust, timestamps, and issuer-bound seal snapshots.
 
 - `verifyFile()` returns the full V2 result, including per-signer results, key source, policy integrity, version-chain integrity, and seal integrity.
 - `verifyFileChain()` exposes those V2 integrity checks and latest-file signature results.
 - `seal()`, `verifySeal()`, `getSealInfo()`, and `isSealed()` dispatch across V1 and V2.
 - `verifyFileRevisions()` and `verifyFileRevisionsDetached()` support both protocols. V2 verifies the actual bytes of each supplied historical revision through the core SDK; V1 retains its legacy revision-verification path.
 
-`stripSignature()` supports both protocols. For V2 files the client delegates format-aware unsigned-byte extraction to `MajikSignatureEmbedV2.getUnsignedFileBytes()`.
+`stripSignature()` dispatches across V1/V2/V3 and delegates format-aware unsigned-byte extraction to the matching core implementation.
 
-### V2 TSA and SignRoom
+### V3 TSA and SignRoom
 
-The client wraps V2 TSA issuance, attachment, and verification:
+The client wraps V3 request-bound TSA issuance, attachment, and verification:
 
 - `signTSA()` issues a token using a local TSA signing account.
 - `attachTSA()` attaches a V2 token to a V2 signature record.
@@ -200,26 +200,26 @@ const result = await client.verify(
 );
 ```
 
-The default `expectedSignerFromKey()` now returns the V2 algorithm-indexed key descriptor. Use `expectedSignerV1FromKey()` only when working with legacy V1 APIs.
+The default `expectedSignerFromKey()` returns a V3 algorithm-indexed key descriptor. Use `expectedSignerV2FromKey()` or `expectedSignerV1FromKey()` only for the corresponding historical protocol.
 
 For record-level operations that do not require the original content bytes, the core facade exposes version-aware `verifyCommitment()` and `verifyDigest()`. These require independently trusted signer keys (and an independently established digest for digest-only verification); an embedded key alone proves self-consistency, not identity.
 
 
-V1 envelope/map and revision-order helpers remain available for existing data. The current `@majikah/majik-signature@2.3.0` release provides the V2-native MJKSMAP batch workflows and V2 signing-order verification:
+V1/V2 envelope, map, and legacy ordering helpers remain available for existing data. V3 uses authenticated order attestations and authenticated MJKSMAP manifests:
 
-- `signBatchDetached()` and `signBatchDetachedStream()` create schema-v2 manifests or separate MJKSIG sidecars by default.
-- `verifyMjksMap()` and `verifyMjksMapStream()` perform V2 verification, including tagged multi-hash matching, path-first tamper detection, relocation, and full envelope policy/version/seal integrity.
-- `cosignMjksMap()` extends each matching V2 entry using core detached-signature APIs.
-- `readMjksMap()` imports legacy schema-v1 JSON maps and normalizes them to the V2 model by default.
-- Set `protocolVersion: 1` to retain legacy V1 batch output and verification.
+- `signBatchDetached()` and `signBatchDetachedStream()` create authenticated V3 manifests by default.
+- `verifyMjksMap()` and `verifyMjksMapStream()` dispatch using the declared V1/V2/V3 schema and preserve the original manifest model.
+- `cosignMjksMap()` extends V3 manifests without changing their schema; V1/V2 forms remain supported.
+- `readMjksMap()` returns the declared V1/V2/V3 model and does not normalize historical manifests.
+- Use `protocolVersion: 1` or `2` to intentionally create legacy batch output.
 
-V2 streaming verification requires caller-trusted signer keys unless `allowEmbeddedSigners: true` is explicitly selected. The core SDK 2.3.0 also provides V2 embedded and detached signing-order verification, while this client wraps those APIs for files and MJKSMAP entries. Use `protocolVersion: 1` explicitly for legacy V1 order checks.
+V3 signing-order verification uses signed attestations through `verifySigningOrder()`. Legacy V1/V2 order checks remain available through their compatibility APIs.
 
-The client-level `batchSignFiles()` helper fans out independent file-signing calls and defaults to V2. It is not a replacement for the core SDK's MJKSMAP batch protocol.
+The client-level `batchSignFiles()` helper fans out independent embedded file-signing calls and defaults to V3. It is not a replacement for the core SDK's MJKSMAP batch protocol.
 
-## V2 streaming MJKSMAP
+## V3 streaming MJKSMAP
 
-V2 streaming batch operations consume each canonical unsigned byte source once, sequentially. The core SDK handles the streaming hash pipeline while the client validates file count, manifest paths, MIME metadata, declared lengths, and configured byte bounds before consuming any source.
+V3 streaming batch operations consume each canonical unsigned byte source once, sequentially, and produce an authenticated manifest. The core SDK handles the streaming hash pipeline while the client validates file count, manifest paths, MIME metadata, declared lengths, and configured byte bounds before consuming any source.
 
 ```typescript
 const result = await client.signBatchDetachedStream(
@@ -237,12 +237,21 @@ const result = await client.signBatchDetachedStream(
   },
 );
 
-if (result.mode === "map") {
-  await saveFile("batch.mjksmap", result.mapBlob);
-}
+await saveFile("batch.mjksmap", result.manifest.toMJKSMAP());
 ```
 
-For legacy V1 stream output, pass `protocolVersion: 1`. Both protocols preserve one-shot source semantics; the streaming APIs operate on exact canonical unsigned bytes and do not rewrite inputs.
+For legacy V1/V2 streaming output, pass `protocolVersion: 1` or `2`. All protocols preserve one-shot source semantics; streaming APIs operate on exact canonical unsigned bytes and do not rewrite inputs.
+## V3 trust and advanced evidence
+
+V3 verification can apply caller-supplied signer, sealer, and TSA expectations, a trust provider, and an algorithm lifecycle policy provider. It preserves the difference between cryptographic validity and whether the supplied trust and policy requirements were satisfied.
+
+The client exposes thin adapters over core V3 evidence capabilities:
+
+- `buildRevisionChainHash()` and `verifyRevisionChain()` for authenticated revision-chain commitments.
+- `verifySigningOrder()` for signed signing-order attestations; do not infer an authenticated order from signature-array position.
+- `createChainAnchorRequest()` to prepare a seal-bound external anchor request.
+- `verifyChainAnchor()` to validate anchor evidence through an explicit provider. Request creation does not broadcast a transaction or perform implicit RPC calls.
+
 ## Contacts and trusted signers
 
 The client supports the algorithm-indexed contact model from `@majikah/majik-contact@1.0.0`. Contact import accepts both legacy V1 and V2 cards, normalizes them to the V2 runtime, and writes V2 contact records to storage and backups. Hydration also reads persisted V1 records and upgrades them to V2 without changing the contact ID, fingerprint, or key material.
@@ -259,7 +268,7 @@ The client continues to provide:
 - Contact and group CRUD, favorites, and blocked lists.
 - Encrypted reusable stamp storage and decryption.
 - History records, backup/restore, and storage-adapter integration.
-- Buffered file operations and the existing V1 streaming MJKSMAP compatibility flows.
+- Buffered and streaming V3 MJKSMAP operations, plus V1/V2 compatibility flows.
 
 ### V1 streaming MJKSMAP behavior
 
@@ -298,7 +307,7 @@ Verification against an embedded key set is not equivalent to identity authentic
 
 Do not treat signed files as safe to open, render, extract, or execute. Apply application-level file-type, size, and authorization policy before processing. Keep private keys and recovery phrases secret, and avoid logging source contents or key material.
 
-See [API_REFERENCE.md](API_REFERENCE.md) for the public API surface, [MIGRATION_V2.md](MIGRATION_V2.md) for migration status, [SECURITY.md](SECURITY.md) for vulnerability reporting, and [CHANGELOG.md](CHANGELOG.md) for release notes.
+See [API_REFERENCE.md](API_REFERENCE.md) for the public API surface, [V3_MIGRATION_PLAN.md](V3_MIGRATION_PLAN.md) for the 3.0.0 implementation scope, [SECURITY.md](SECURITY.md) for vulnerability reporting, and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 [![Majik Signature](https://github.com/user-attachments/assets/b52e1732-d5a5-41ce-bcc7-a74555899b90)](https://majikah.solutions/products/majik-signature/download)
 
