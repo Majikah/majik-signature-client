@@ -13,6 +13,7 @@ import {
   MajikSignatureMapV2,
   MajikSignatureMapV3,
   MajikSignatureEnvelopeV2,
+  MajikSignatureEnvelopeV3,
   MajikSignatureRecordV1,
   MajikSignatureRecordV2,
   MajikSignatureRecordV3,
