@@ -4943,7 +4943,7 @@ export class MajikSignatureClient extends MajikKeyClient<
   async seal(
     file: FileLike,
     options?: {
-      protocolVersion?: 1 | 2;
+      protocolVersion?: 1 | 2 | 3;
       mimeType?: string;
       timestamp?: string;
       accountId?: string;
@@ -4965,16 +4965,26 @@ export class MajikSignatureClient extends MajikKeyClient<
           sealedBy: string;
         };
       }
+    | {
+        blob: Blob;
+        envelope: MajikSignatureEnvelopeV3;
+        handler: string;
+        mimeType: string;
+        sealInfo: {
+          sealHash: string;
+          sealHashAlgorithm: HashAlgorithmId;
+          sealTimestamp: string;
+          sealedBy: string;
+        };
+      }
   > {
     return this._withSigningKey(options?.accountId, "seal", async (key) => {
-      const protocolVersion =
-        options?.protocolVersion ??
-        (await this.getV2Envelope(file, options) ? 2 : 1);
+      const protocolVersion = options?.protocolVersion ?? 3;
       let sealResult:
         | Awaited<ReturnType<typeof MajikSignature.seal>>
         | {
             blob: Blob;
-            envelope: MajikSignatureEnvelopeV2;
+            envelope: MajikSignatureEnvelopeV2 | MajikSignatureEnvelopeV3;
             handler: string;
             mimeType: string;
             sealInfo: {
@@ -4990,8 +5000,8 @@ export class MajikSignatureClient extends MajikKeyClient<
           mimeType: options?.mimeType,
           timestamp: options?.timestamp,
         });
-      } else {
-        const result = await MajikSignatureCore.sealFile(
+      } else if (protocolVersion === 2) {
+        const result = await MajikSignatureCore.sealFileV2(
           file,
           key.fingerprint,
           {
@@ -5001,8 +5011,26 @@ export class MajikSignatureClient extends MajikKeyClient<
           },
         );
         const seal = result.envelope.seal;
-        if (!seal) throw new Error("The V2 SDK returned an envelope without a seal");
+        if (!seal) throw new Error("The V2 core returned an envelope without a seal");
         const digest = seal.hash.toJSON();
+        sealResult = {
+          ...result,
+          sealInfo: {
+            sealHash: `${digest.alg}:${digest.hash}`,
+            sealHashAlgorithm: digest.alg as HashAlgorithmId,
+            sealTimestamp: seal.timestamp,
+            sealedBy: seal.sealedBy,
+          },
+        };
+      } else {
+        const result = await MajikSignatureCore.sealFile(file, key, {
+          mimeType: options?.mimeType,
+          timestamp: options?.timestamp,
+          hashAlgorithm: options?.hashAlgorithm,
+        });
+        const seal = result.envelope.seal;
+        if (!seal) throw new Error("The V3 core returned an envelope without an authenticated seal");
+        const digest = seal.snapshotHash;
         sealResult = {
           ...result,
           sealInfo: {
@@ -5018,11 +5046,11 @@ export class MajikSignatureClient extends MajikKeyClient<
       const recordHistory = options?.saveHistory ?? true;
       const hashReference = sealResult.sealInfo.sealHash;
       const sealDigest =
-        "envelope" in sealResult &&
-        sealResult.envelope instanceof MajikSignatureEnvelopeV2 &&
-        sealResult.envelope.seal
-          ? sealResult.envelope.seal.hash.toJSON()
-          : undefined;
+        "envelope" in sealResult && sealResult.envelope instanceof MajikSignatureEnvelopeV2
+          ? sealResult.envelope.seal?.hash.toJSON()
+          : "envelope" in sealResult && sealResult.envelope instanceof MajikSignatureEnvelopeV3
+            ? sealResult.envelope.seal?.snapshotHash
+            : undefined;
 
       this._recordHistory(key.fingerprint, {
         reference_id: hashReference,
@@ -5043,13 +5071,6 @@ export class MajikSignatureClient extends MajikKeyClient<
     });
   }
 
-  /**
-   * Verify the seal hash against the current signatories and seal timestamp.
-   * @param file - Input file or Blob-like value to sign, verify, inspect, or transform.
-   * @param options - Optional operation-specific settings.
-   * @returns The result of the verify seal operation (`Promise<SealVerificationResult>`).
-   * @throws {Error} When validation fails, required local data is unavailable, or the underlying operation cannot be completed.
-   */
   async verifySeal(
     file: FileLike,
     options?: { protocolVersion?: 1 | 2; mimeType?: string },
