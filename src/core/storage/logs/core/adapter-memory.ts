@@ -1,4 +1,4 @@
-import { MajikStorageAdapter, StorageQuery } from "../../storage-adapter";
+import { MajikStorageAdapter, StorageQuery } from "../../storage-adapter.js";
 
 /**
  * Generic in-memory adapter for any log JSON shape. Structurally identical
