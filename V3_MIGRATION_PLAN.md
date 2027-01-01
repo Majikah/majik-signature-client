@@ -84,7 +84,7 @@ This is a major-version migration. It must update the public TypeScript contract
 - [x] Retain oversized-stream and unsafe-manifest-path preflight tests; validate streaming inputs before consuming sources.
 - [x] Cover V3 policy integrity versus signer trust, timestamp request binding and freshness, indexed contact-to-signer resolution, and SignRoom challenge substitution.
 - [ ] Add a public V3 signing-order round-trip test after the core SDK exposes a public `MajikSignatureOrderV3` constructor/parser or factory. Core 3.0.0 currently exposes the verification capability without exporting the order type's construction/parsing API; the client will not duplicate that protocol implementation.
-- [ ] Add mixed-version restore/history regressions proving all V1/V2 artifacts remain byte-for-byte unchanged through read/restore/history paths.
+- [x] Assert V1/V2 history digest metadata survives history hydration unchanged. The `AppDataSnapshot` backup contract contains contacts, groups, stamps, and preferences; it does not carry signature artifacts or history logs, so there is no signature-artifact restore migration path.
 - [x] Run Type Check, Lint, tests, build, and packed npm artifact-integrity checks on Node 22 and 24 (146 tests passed on each runtime).
 - [ ] Run a full native Node ESM root-import smoke test after the published `@majikah/majik-key-client` entry point fixes its extensionless relative import. The packed test validates this package's own `.js` graph and declarations without masking the upstream dependency issue.
 
@@ -145,7 +145,7 @@ This is a major-version migration. It must update the public TypeScript contract
 - [x] Run `npm test` (146 tests pass on Node 22 and 24).
 - [x] Run packed npm artifact-integrity smoke tests on Node 22 and 24.
 - [ ] Complete full native Node ESM root-import smoke after the upstream `@majikah/majik-key-client` ESM entry point is fixed.
-- [ ] Add mixed-version restore/history round-trip non-mutation regressions.
+- [x] Verify V1/V2 history digest metadata remains unchanged through hydration; signature artifacts and history logs are outside the app-data backup/restore contract.
 
 
 ### Release readiness
