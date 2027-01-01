@@ -1,6 +1,33 @@
 # Changelog
 
-## 2.1.0 - Unreleased
+## 3.0.0 - Unreleased
+
+### V3-first core integration (Phases A–C)
+
+- Upgrade to `@majikah/majik-signature@^3.0.0` and align the direct Majik Key dependency to `^1.6.0`.
+- Make unsuffixed content, embedded/detached file, seal, batch/MJKSMAP, SignRoom session, and TSA creation APIs V3-first.
+- Extend record JSON/CBOR parsing and hash metadata to V1/V2/V3 while preserving version-specific wire records.
+- Route V1/V2 compatibility workflows through explicit legacy core APIs and never retry a declared-version failure under another protocol.
+- Preserve declared V1/V2/V3 MJKSMAP schemas when reading, verifying, streaming, or co-signing.
+- Add V3 signer/sealer/TSA expectations, contact-to-V3 signer adaptation, trust-provider and algorithm-policy options, timestamp trust, policy evaluation, and authenticated seal evidence.
+- Add client adapters for V3 revision-chain commitments, signed signing-order attestations, and seal-bound chain-anchor requests/evidence.
+- Add default-V3 and historical V1/V2 compatibility regressions; update API documentation for 3.0.0.
+
+### Breaking changes
+
+- Unsuffixed creation defaults change from V2 to V3. Callers that require V2 must pass `protocolVersion: 2` or use an explicit V2 helper.
+- `expectedSignerFromKey()` and `buildExpectedSigners()` now return V3-compatible signer descriptors. Use `expectedSignerV2FromKey()` and `buildExpectedSignersV2()` for historical V2 APIs.
+- `readMjksMap()` preserves the manifest's declared version instead of normalizing V1 maps to V2.
+- V3 MJKSMAP batch creation uses authenticated manifests and does not offer legacy separate-sidecar or continue-on-error modes. Use V1/V2 explicitly for those compatibility workflows.
+
+### Trust and evidence semantics
+
+- Cryptographic validity, external trust, algorithm-policy evaluation, timestamp trust, and seal integrity remain distinct facts in V3 verification results.
+- Embedded public keys establish only self-consistency unless an independent trust source validates signer identity.
+- V3 signing order is represented by authenticated attestations, not inferred from signature-array position.
+- Chain-anchor request creation is local preparation only; verification uses an explicit provider and performs no implicit transaction submission.
+
+## 2.3.1 - 2026-12-16
 
 ### Core SDK 2.3.0 integration
 
