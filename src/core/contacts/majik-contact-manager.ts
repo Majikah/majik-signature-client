@@ -7,20 +7,20 @@ import {
   MajikContactGroup,
   MajikContactGroupMeta,
 } from "@majikah/majik-contact";
-import { MajikContactDirectory } from "./majik-contact-directory";
-import { MajikContactGroupManager } from "./majik-contact-groups";
-import { MAJIK_API_RESPONSE } from "../types";
-import { MajikContactManagerError } from "./errors";
-import { MajikContactManagerJSON } from "./types";
+import { MajikContactDirectory } from "./majik-contact-directory.js";
+import { MajikContactGroupManager } from "./majik-contact-groups.js";
+import { MAJIK_API_RESPONSE } from "../types.js";
+import { MajikContactManagerError } from "./errors.js";
+import { MajikContactManagerJSON } from "./types.js";
 import {
   arrayToBase64,
   base64ToArrayBuffer,
-} from "../utils/utilities";
+} from "../utils/utilities.js";
 import { gunzipSync, gzipSync } from "fflate";
-import { MajikContactStorageAdapter } from "../storage/contact-directory/contacts/_types";
-import { MajikContactGroupStorageAdapter } from "../storage/contact-directory/groups/_types";
-import { InMemoryContactAdapter } from "../storage/contact-directory/contacts/adapter-memory";
-import { InMemoryContactGroupAdapter } from "../storage/contact-directory/groups/adapter-memory";
+import { MajikContactStorageAdapter } from "../storage/contact-directory/contacts/_types.js";
+import { MajikContactGroupStorageAdapter } from "../storage/contact-directory/groups/_types.js";
+import { InMemoryContactAdapter } from "../storage/contact-directory/contacts/adapter-memory.js";
+import { InMemoryContactGroupAdapter } from "../storage/contact-directory/groups/adapter-memory.js";
 import { MajikKeyAddress } from "@majikah/majik-key";
 
 // ---------------------------------------------------------------------------
