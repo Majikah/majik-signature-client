@@ -6,10 +6,16 @@
  * helpers provide a stable client entry point without introducing a separate
  * protocol implementation.
  */
-import { MajikSignatureProtocolImplementations } from "@majikah/majik-signature";
+import { MajikSignatureProtocolImplementationV3 } from "@majikah/majik-signature";
 
-const v3 = MajikSignatureProtocolImplementations.v3;
-const capabilities = v3.capabilities;
+/**
+ * Pin the capability type to the core package's exported V3 implementation
+ * contract. This keeps generated declarations portable and avoids leaking
+ * private protocol module paths into this package's public .d.ts files.
+ */
+type V3Capabilities = typeof MajikSignatureProtocolImplementationV3.capabilities;
+const capabilities: V3Capabilities =
+  MajikSignatureProtocolImplementationV3.capabilities;
 
 /** Input accepted by the core V3 revision-chain hash builder. */
 export type ClientRevisionChainBuildInputV3 =

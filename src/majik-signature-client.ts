@@ -34,11 +34,13 @@ import {
   MajikSignatureMapV3,
   MajikSignatureProtocolImplementations,
   MajikSignatureEmbedV2,
+  MajikSignatureEmbedV3,
   MajikSignatureSessionV2,
   MajikHash,
   knownSignatureAlgorithms,
   DEFAULT_SIGNATURE_ALGORITHMS,
   normalizeToBytes,
+  normalizeToBlob,
 } from "@majikah/majik-signature";
 
 import type {
@@ -2130,12 +2132,12 @@ export class MajikSignatureClient extends MajikKeyClient<
               mimeType: entry.mimeType,
               validUntil: entry.validUntil,
               existingEnvelope,
-              expectedSigners: options?.expectedSigners?.map((signer) =>
-                this._asExpectedSignerV3(signer),
-              ),
               algorithms: options?.algorithms,
               hashAlgorithm: options?.hashAlgorithm,
-              policy: options?.policy as EnvelopePolicyOptionsV3 | undefined,
+              policy: this._buildV3PolicyOptions(
+                options?.policy as EnvelopePolicyOptionsV3 | undefined,
+                options?.expectedSigners,
+              ),
             });
           }
           const hash = signatureHashMetadata(result.signature);
@@ -2620,7 +2622,7 @@ export class MajikSignatureClient extends MajikKeyClient<
    */
   getSignatureProtocolVersion(
     signature: ClientSignatureRecord | ClientSignatureJSON | string,
-  ): 1 | 2 {
+  ): 1 | 2 | 3 {
     return getSignatureProtocolVersionFromRecord(parseSignatureRecord(signature));
   }
 
@@ -2799,14 +2801,14 @@ export class MajikSignatureClient extends MajikKeyClient<
           contentType: options?.contentType,
           timestamp: options?.timestamp,
           mimeType: options?.mimeType,
-          expectedSigners: options?.expectedSigners?.map((signer) =>
-            this._asExpectedSignerV3(signer),
-          ),
           validUntil: options?.validUntil,
           existingEnvelope,
           algorithms: options?.algorithms,
           hashAlgorithm: options?.hashAlgorithm,
-          policy: options?.policy as EnvelopePolicyOptionsV3 | undefined,
+          policy: this._buildV3PolicyOptions(
+            options?.policy as EnvelopePolicyOptionsV3 | undefined,
+            options?.expectedSigners,
+          ),
         });
       }
 
@@ -2939,14 +2941,14 @@ export class MajikSignatureClient extends MajikKeyClient<
           contentType: options?.contentType,
           timestamp: options?.timestamp,
           mimeType: options?.mimeType,
-          expectedSigners: options?.expectedSigners?.map((signer) =>
-            this._asExpectedSignerV3(signer),
-          ),
           validUntil: options?.validUntil,
           existingEnvelope,
           algorithms: options?.algorithms,
           hashAlgorithm: options?.hashAlgorithm,
-          policy: options?.policy as EnvelopePolicyOptionsV3 | undefined,
+          policy: this._buildV3PolicyOptions(
+            options?.policy as EnvelopePolicyOptionsV3 | undefined,
+            options?.expectedSigners,
+          ),
         });
 
         if (options?.tsa) {
@@ -3097,10 +3099,9 @@ export class MajikSignatureClient extends MajikKeyClient<
       // V2 verification. Once a V3 envelope is found, every verification
       // outcome (including trust/policy failure) is final for that artifact.
       if (protocolVersion !== 1 && protocolVersion !== 2) {
-        const extractedV3 = await MajikSignatureCore.extractEnvelope(file, {
+        const v3Envelope = await this.getV3Envelope(file, {
           mimeType: options?.mimeType,
         });
-        const v3Envelope = extractedV3.envelope;
         if (v3Envelope) {
           const signers = new Map<string, ExpectedSignerV3>(
             (options?.expectedSigners ?? []).map((signer) => [
@@ -3919,7 +3920,7 @@ export class MajikSignatureClient extends MajikKeyClient<
     try {
       const v3Envelope = options?.protocolVersion === 1 || options?.protocolVersion === 2
         ? null
-        : (await MajikSignatureCore.extractEnvelope(finalFile, { mimeType: options?.mimeType })).envelope;
+        : await this.getV3Envelope(finalFile, { mimeType: options?.mimeType });
       if (v3Envelope) {
         throw new TypeError("V3 revision chains use authenticated versionChainHash commitments. Verify the revision records with verifyRevisionChain() and trusted signer descriptors.");
       }
@@ -4032,16 +4033,78 @@ export class MajikSignatureClient extends MajikKeyClient<
    * @returns The result of the verify file all signatures operation (`Promise<VerifyResult[]>`).
    * @throws {Error} When validation fails, required local data is unavailable, or the underlying operation cannot be completed.
    */
+  /**
+   * Convert a V3 per-signer result into the client result shape without
+   * collapsing external trust into cryptographic validity.
+   */
+  private _mapV3SignerVerification(
+    entry: FileVerificationV3["results"][number],
+  ): VerifyResult {
+    const verification = entry.verification;
+    const digest = verification.contentHash;
+    return {
+      valid: verification.valid,
+      cryptographicallyValid: verification.valid,
+      trusted: entry.trusted,
+      signerId: verification.signerId ?? "",
+      contentHash: digest?.hash ?? "",
+      contentHashAlgorithm: digest?.alg as HashAlgorithmId | undefined,
+      contentHashEntry: digest,
+      algorithms: verification.algorithms,
+      keySource: entry.keySource,
+      timestamp: verification.timestamp,
+      contentType: verification.contentType,
+      expired: verification.expired,
+      reason: verification.reason,
+      timestampTrustSatisfied: entry.timestamp?.trusted,
+      signerLabel: verification.signerId
+        ? this.resolveSignerLabel(verification.signerId)
+        : undefined,
+    };
+  }
+
   async verifyFileAllSignatures(
     file: FileLike,
     options?: { mimeType?: string; now?: Date },
     source: HistorySource = HistorySources.SYSTEM,
   ): Promise<VerifyResult[]> {
     try {
+      const v3Envelope = await this.getV3Envelope(file, options);
+      if (v3Envelope) {
+        const aggregate = await this.verifyFile(file, { ...options, protocolVersion: 3 }, source);
+        const verification = aggregate.fileVerification as FileVerificationV3 | undefined;
+        const entries = verification?.results ?? [];
+        if (!entries.length) return [aggregate];
+        return entries.map((entry) => {
+          const digest = entry.verification.contentHash;
+          if (digest) {
+            const reference = `${digest.alg}:${digest.hash}`;
+            this._recordHistory(this.getActiveAccountKey()?.fingerprint, {
+              reference_id: reference,
+              historyType: HistoryTypes.VERIFY,
+              status: entry.verification.valid ? HistoryStatuses.SUCCESS : HistoryStatuses.FAILED,
+              source,
+              operation: {
+                ...historyDigestMetadata(digest, digest.hash),
+                detached: false,
+                sealed: !!v3Envelope.seal,
+                tsa: !!entry.timestamp,
+              },
+              valid: entry.verification.valid,
+            }).catch((err) => console.warn(err));
+          }
+          return this._mapV3SignerVerification(entry);
+        });
+      }
+
       const v2Envelope = await this.getV2Envelope(file, options);
       if (v2Envelope) {
         const aggregate = await this.verifyFile(file, options, source);
-        const results = aggregate.fileVerification?.results ?? [];
+        const verification = aggregate.fileVerification;
+        if (!verification || !("versionChainIntegrity" in verification)) {
+          return [aggregate];
+        }
+        const results = verification.results;
         if (!results.length) return [aggregate];
         return results.map((entry) => {
           const digest = entry.contentHash;
@@ -4165,18 +4228,32 @@ export class MajikSignatureClient extends MajikKeyClient<
    */
   async verifyFileDetachedAllSignatures(
     file: FileLike,
-    envelope: EnvelopeInput | EnvelopeInputV2,
+    envelope: EnvelopeInput | EnvelopeInputV2 | EnvelopeInputV3,
     source: HistorySource = HistorySources.SYSTEM,
     now?: Date,
   ): Promise<VerifyResult[]> {
     try {
+      const v3Envelope = await this._getV3DetachedEnvelope(envelope);
+      if (v3Envelope) {
+        const v3Result = await this.verifyFileDetached(
+          file,
+          v3Envelope,
+          { protocolVersion: 3, now },
+          source,
+        );
+        const verification = v3Result.fileVerification as FileVerificationV3 | undefined;
+        if (!verification?.results.length) return [v3Result];
+        return verification.results.map((entry) => this._mapV3SignerVerification(entry));
+      }
+
+      const v2Envelope = await this._getV2DetachedEnvelope(envelope);
       const v2Result = await this.verifyFileDetached(
         file,
-        envelope,
-        { protocolVersion: this._isV2EnvelopeInput(envelope) ? 2 : undefined, now },
+        v2Envelope ?? envelope,
+        { protocolVersion: v2Envelope ? 2 : 1, now },
         source,
       );
-      if (v2Result.fileVerification) {
+      if (v2Result.fileVerification && "versionChainIntegrity" in v2Result.fileVerification) {
         const entries = v2Result.fileVerification.results;
         if (!entries.length) return [v2Result];
         return entries.map((entry) => ({
@@ -4339,7 +4416,7 @@ export class MajikSignatureClient extends MajikKeyClient<
       Blob | { file: Blob; mimeType?: string; expectedSignerId?: string }
     >,
     options?: {
-      protocolVersion?: 1 | 2;
+      protocolVersion?: 1 | 2 | 3;
       contactId?: string;
       publicKeyBase64?: string;
       key?: MajikKey;
@@ -4353,7 +4430,7 @@ export class MajikSignatureClient extends MajikKeyClient<
         handler: string | undefined;
         mimeType: string | undefined;
         error: Error | null;
-        fileVerification?: FileVerificationV2;
+        fileVerification?: FileVerificationV2 | FileVerificationV3;
       }
     >
   > {
@@ -4422,11 +4499,11 @@ export class MajikSignatureClient extends MajikKeyClient<
       const v2Envelope = await this.getV2Envelope(file, options);
       if (v2Envelope) return [...v2Envelope.signatures];
 
-      const extractedV3 = await MajikSignatureCore.extractEnvelope(file, options);
-      if (extractedV3.envelope) return [...extractedV3.envelope.signatures];
+      const v3Envelope = await this.getV3Envelope(file, options);
+      if (v3Envelope) return [...v3Envelope.signatures];
 
-      // Only reach V1 parsing when neither versioned V2 nor V3 envelope was
-      // present. A thrown versioned parser error is never hidden by fallback.
+      // The shared version resolver has now positively ruled out V2/V3 and
+      // positively recognized either a V1 record or an unsigned file.
       return await MajikSignature.extractFrom(file, options);
     } catch (err) {
       this._emit("error", err, { context: "extractSignature" });
@@ -4446,19 +4523,19 @@ export class MajikSignatureClient extends MajikKeyClient<
     options?: { mimeType?: string },
   ): Promise<Blob> {
     try {
+      if (await this.getV3Envelope(file, options)) {
+        const unsigned = await MajikSignatureEmbedV3.prepareDetachedContent(file, {
+          mimeType: options?.mimeType,
+        });
+        const ownedContent = Uint8Array.from(unsigned.content);
+        return new Blob([ownedContent.buffer as ArrayBuffer], { type: unsigned.mimeType });
+      }
       if (await this.getV2Envelope(file, options)) {
         const unsigned = await MajikSignatureEmbedV2.getUnsignedFileBytes(
           file,
           { mimeType: options?.mimeType },
         );
         return new Blob([Uint8Array.from(unsigned.bytes)], { type: unsigned.mimeType });
-      }
-      const extractedV3 = await MajikSignatureCore.extractEnvelope(file, options);
-      if (extractedV3.envelope) {
-        const unsigned = await MajikSignatureEmbedV3.prepareDetachedContent(file, {
-          mimeType: options?.mimeType,
-        });
-        return new Blob([unsigned.content], { type: unsigned.mimeType });
       }
       return await MajikSignature.stripFrom(file, options);
     } catch (err) {
@@ -4479,9 +4556,8 @@ export class MajikSignatureClient extends MajikKeyClient<
     options?: { mimeType?: string },
   ): Promise<boolean> {
     try {
+      if (await this.getV3Envelope(file, options)) return true;
       if (await this.getV2Envelope(file, options)) return true;
-      const extractedV3 = await MajikSignatureCore.extractEnvelope(file, options);
-      if (extractedV3.envelope) return extractedV3.envelope.signatures.length > 0;
       return await MajikSignature.isSigned(file, options);
     } catch (err) {
       this._emit("error", err, { context: "isFileSigned" });
@@ -4568,9 +4644,17 @@ export class MajikSignatureClient extends MajikKeyClient<
     const { seal: _seal, ...unsignedEnvelope } = envelope.toJSON();
     const resetEnvelope = MajikSignatureEnvelopeV3.fromJSON({
       ...unsignedEnvelope,
+      alg: [],
       signatures: [],
     });
-    return this.signFile(file, { ...options, protocolVersion: 3, existingEnvelope: resetEnvelope });
+    const unsignedFile = await this.stripSignature(file, {
+      mimeType: options?.mimeType,
+    });
+    return this.signFile(unsignedFile, {
+      ...options,
+      protocolVersion: 3,
+      existingEnvelope: resetEnvelope,
+    });
   }
 
   /**
@@ -4631,7 +4715,10 @@ export class MajikSignatureClient extends MajikKeyClient<
     return null;
   }
 
-  private async _getV2DetachedEnvelope(input: EnvelopeInput | EnvelopeInputV2): Promise<MajikSignatureEnvelopeV2 | null> {
+  private async _getV2DetachedEnvelope(
+    input: EnvelopeInput | EnvelopeInputV2 | EnvelopeInputV3,
+  ): Promise<MajikSignatureEnvelopeV2 | null> {
+    if (input instanceof MajikSignatureEnvelopeV3) return null;
     if (input instanceof MajikSignatureEnvelopeV2) return input;
     if (input instanceof MajikSignatureEnvelope) return null;
     if (input instanceof Blob || input instanceof Uint8Array || input instanceof ArrayBuffer) {
@@ -4671,6 +4758,14 @@ export class MajikSignatureClient extends MajikKeyClient<
     options?: { mimeType?: string },
   ): Promise<MajikSignatureEnvelopeV2 | null> {
     try {
+      // Resolve V3 first so the V2 codec is never asked to parse a V3 payload.
+      try {
+        const v3 = await MajikSignatureCore.extractEnvelope(file, options);
+        if (v3.envelope) return null;
+      } catch {
+        // Continue with the strict V2 parser. A V3 parse failure alone is not
+        // evidence of V2; the V2/V1 codecs must positively recognize the file.
+      }
       const extracted = await MajikSignatureCore.extractEnvelopeV2(file, options);
       return this._hasV2PayloadSignature(extracted.envelope)
         ? extracted.envelope
@@ -4679,6 +4774,7 @@ export class MajikSignatureClient extends MajikKeyClient<
       try {
         const legacyRecords = await MajikSignature.extractFrom(file, options);
         if (legacyRecords.length > 0) return null;
+        if (!(await MajikSignature.isSigned(file, options))) return null;
       } catch {
         // Preserve the V2 parser's error when neither protocol recognizes it.
       }
@@ -4700,13 +4796,15 @@ export class MajikSignatureClient extends MajikKeyClient<
       return extracted.envelope;
     } catch (v3Error) {
       try {
-        if (await this.getV2Envelope(file, options)) return null;
+        const extractedV2 = await MajikSignatureCore.extractEnvelopeV2(file, options);
+        if (this._hasV2PayloadSignature(extractedV2.envelope)) return null;
       } catch {
         // Continue only to positively recognize a V1 legacy artifact.
       }
       try {
         const legacy = await MajikSignature.extractFrom(file, options);
         if (legacy.length > 0) return null;
+        if (!(await MajikSignature.isSigned(file, options))) return null;
       } catch {
         // No older protocol positively recognized the file.
       }
@@ -5127,14 +5225,14 @@ export class MajikSignatureClient extends MajikKeyClient<
   async getSignedSignatories(
     file: FileLike,
     options?: { mimeType?: string },
-  ): Promise<SignatoriesResult | null> {
+  ): Promise<SignatoriesResult | V3SignatoriesResult | null> {
     return this.getSignatories(file, options, "signed");
   }
 
   async getPendingSignatories(
     file: FileLike,
     options?: { mimeType?: string },
-  ): Promise<SignatoriesResult | null> {
+  ): Promise<SignatoriesResult | V3SignatoriesResult | null> {
     return this.getSignatories(file, options, "pending");
   }
 
@@ -5410,7 +5508,6 @@ export class MajikSignatureClient extends MajikKeyClient<
       protocolVersion?: 1 | 2 | 3;
       mimeType?: string;
       expectedSealer?: ExpectedSignerV3;
-      trustProvider?: TrustProvider;
       algorithmPolicyProvider?: SignatureAlgorithmPolicyProvider;
       now?: Date;
     },
@@ -5421,12 +5518,11 @@ export class MajikSignatureClient extends MajikKeyClient<
   > {
     try {
       if (options?.protocolVersion !== 1 && options?.protocolVersion !== 2) {
-        const extractedV3 = await MajikSignatureCore.extractEnvelope(file, {
+        const v3Envelope = await this.getV3Envelope(file, {
           mimeType: options?.mimeType,
         });
-        if (extractedV3.envelope) {
-          return extractedV3.envelope.verifySeal(options?.expectedSealer, {
-            trustProvider: options?.trustProvider,
+        if (v3Envelope) {
+          return v3Envelope.verifySeal(options?.expectedSealer, {
             algorithmPolicyProvider: options?.algorithmPolicyProvider,
             now: options?.now,
           });
@@ -5455,16 +5551,18 @@ export class MajikSignatureClient extends MajikKeyClient<
   ): Promise<SealInfo | null> {
     try {
       if (options?.protocolVersion !== 1 && options?.protocolVersion !== 2) {
-        const extractedV3 = await MajikSignatureCore.extractEnvelope(file, {
+        const v3Envelope = await this.getV3Envelope(file, {
           mimeType: options?.mimeType,
         });
-        const seal = extractedV3.envelope?.seal;
-        if (seal) {
-          return {
-            sealHash: `${seal.snapshotHash.alg}:${seal.snapshotHash.hash}`,
-            sealTimestamp: seal.timestamp,
-            sealedBy: seal.sealedBy,
-          };
+        const seal = v3Envelope?.seal;
+        if (v3Envelope) {
+          return seal
+            ? {
+                sealHash: `${seal.snapshotHash.alg}:${seal.snapshotHash.hash}`,
+                sealTimestamp: seal.timestamp,
+                sealedBy: seal.sealedBy,
+              }
+            : null;
         }
         if (options?.protocolVersion === 3) return null;
       }
@@ -5496,10 +5594,10 @@ export class MajikSignatureClient extends MajikKeyClient<
   ): Promise<boolean> {
     try {
       if (options?.protocolVersion !== 1 && options?.protocolVersion !== 2) {
-        const extractedV3 = await MajikSignatureCore.extractEnvelope(file, {
+        const v3Envelope = await this.getV3Envelope(file, {
           mimeType: options?.mimeType,
         });
-        if (extractedV3.envelope) return !!extractedV3.envelope.seal;
+        if (v3Envelope) return !!v3Envelope.seal;
         if (options?.protocolVersion === 3) return false;
       }
       if (options?.protocolVersion !== 1) {
@@ -5947,7 +6045,10 @@ export class MajikSignatureClient extends MajikKeyClient<
             fileOptions: {
               algorithms: options?.algorithms,
               hashAlgorithm: options?.hashAlgorithm,
-              policy: options?.policy as EnvelopePolicyOptionsV3 | undefined,
+              policy: this._buildV3PolicyOptions(
+                options?.policy as EnvelopePolicyOptionsV3 | undefined,
+                options?.expectedSigners,
+              ),
               contentType: options?.contentType,
               timestamp: options?.timestamp,
               validUntil: options?.validUntil,
@@ -5989,7 +6090,10 @@ export class MajikSignatureClient extends MajikKeyClient<
 
       const legacyFiles: BatchFileInput[] = files.map((entry) => ({
         path: entry.path,
-        blob: "blob" in entry ? entry.blob : entry.file,
+        blob: normalizeToBlob(
+          "blob" in entry ? entry.blob : entry.file,
+          "mimeType" in entry ? entry.mimeType : undefined,
+        ),
       }));
       const result =
         protocolVersion === 1
@@ -6094,7 +6198,10 @@ export class MajikSignatureClient extends MajikKeyClient<
             fileOptions: {
               algorithms: options?.algorithms,
               hashAlgorithm: options?.hashAlgorithm,
-              policy: options?.policy as EnvelopePolicyOptionsV3 | undefined,
+              policy: this._buildV3PolicyOptions(
+                options?.policy as EnvelopePolicyOptionsV3 | undefined,
+                options?.expectedSigners,
+              ),
               contentType: options?.contentType,
               timestamp: options?.timestamp,
               validUntil: options?.validUntil,
@@ -6303,13 +6410,13 @@ export class MajikSignatureClient extends MajikKeyClient<
             const signed = await MajikSignature.signFileDetached(file.blob, key, {
               existingEnvelope: found.entry.envelope,
               mimeType: found.entry.mimeType,
-              validUntil: options.validUntil,
+              validUntil: options?.validUntil,
             });
             map = map.withEntry({ ...found.entry, envelope: signed.envelope.toJSON() });
             signedCount++;
           } catch (error) {
             failures.push({ path: file.path, error: error instanceof Error ? error.message : String(error) });
-            if (!options.continueOnError) throw error;
+            if (!options?.continueOnError) throw error;
           }
         }
         if (signedCount) {
@@ -6487,7 +6594,10 @@ export class MajikSignatureClient extends MajikKeyClient<
         let results: FileVerifyResult[];
         const legacyFiles = files.map((entry) => ({
           path: entry.path,
-          blob: "blob" in entry ? entry.blob : entry.file,
+          blob: normalizeToBlob(
+            "blob" in entry ? entry.blob : entry.file,
+            "mimeType" in entry ? entry.mimeType : undefined,
+          ),
         }));
         if (publicKeys) {
           results = await MajikSignature.verifyFilesFromMjksMap(
@@ -6555,7 +6665,10 @@ export class MajikSignatureClient extends MajikKeyClient<
         (expectedSigners.length === 0 || !!v2Options?.expectedSignerId);
       const legacyFiles: BatchVerifyInputV2[] = files.map((entry) => ({
         path: entry.path,
-        blob: "blob" in entry ? entry.blob : entry.file,
+        blob: normalizeToBlob(
+          "blob" in entry ? entry.blob : entry.file,
+          "mimeType" in entry ? entry.mimeType : undefined,
+        ),
       }));
       const results = await MajikSignatureCore.verifyFilesFromMjksMapV2(
         map,
@@ -6862,10 +6975,10 @@ export class MajikSignatureClient extends MajikKeyClient<
     source: HistorySource = HistorySources.SYSTEM,
   ): Promise<SignatureOrderResult | SignatureOrderResultV2> {
     try {
-      const v3Extracted = options?.protocolVersion === 1 || options?.protocolVersion === 2
+      const v3Envelope = options?.protocolVersion === 1 || options?.protocolVersion === 2
         ? null
-        : await MajikSignatureCore.extractEnvelope(file, { mimeType: options?.mimeType });
-      if (v3Extracted?.envelope) {
+        : await this.getV3Envelope(file, { mimeType: options?.mimeType });
+      if (v3Envelope) {
         throw new TypeError("V3 signing order is represented by a signed order attestation. Verify it with verifySigningOrder() rather than inferring an order from signature-array position.");
       }
       const v2Envelope = await this.getV2Envelope(file, { mimeType: options?.mimeType });
@@ -7205,8 +7318,15 @@ export class MajikSignatureClient extends MajikKeyClient<
     options: SignRoomVerifyFileV3Options,
     source: HistorySource = HistorySources.SYSTEM,
   ): Promise<SessionFileVerificationResultV3> {
-    const result = await MajikSignatureProtocolImplementations.v3.capabilities.Session.verifyFileEmbedded({
+    const extracted = await MajikSignatureCore.extractEnvelope(file, {
+      mimeType: options.mimeType,
+    });
+    if (!extracted.envelope) {
+      throw new Error("No embedded V3 SignRoom envelope was found in the supplied file");
+    }
+    const result = await MajikSignatureProtocolImplementations.v3.capabilities.Session.verifyFile({
       file,
+      envelope: extracted.envelope,
       options,
     });
     const digest = result.envelope.results[0]?.verification.contentHash;
@@ -7422,6 +7542,28 @@ export class MajikSignatureClient extends MajikKeyClient<
         "version" in input &&
         (input as { version?: unknown }).version === 2)
     );
+  }
+
+  /**
+   * Translate the client's compatibility expectedSigners option into the
+   * issuer-authenticated V3 allowlist policy. Explicit policy and the legacy
+   * convenience list are mutually exclusive to avoid ambiguous policy merges.
+   */
+  private _buildV3PolicyOptions(
+    policy?: EnvelopePolicyOptionsV3,
+    expectedSigners?: readonly (ExpectedSigner | ExpectedSignerV2 | ExpectedSignerV3)[],
+  ): EnvelopePolicyOptionsV3 | undefined {
+    if (!expectedSigners?.length) return policy;
+    if (policy) {
+      throw new TypeError("Provide either an explicit V3 policy or expectedSigners, not both");
+    }
+    return {
+      signers: {
+        mode: "allowlist",
+        allowedSigners: expectedSigners.map((signer) => this._asExpectedSignerV3(signer)),
+      },
+      algorithms: { mode: "issuer" },
+    };
   }
 
   /** Convert a public signer descriptor to the V3 algorithm-indexed shape. */
