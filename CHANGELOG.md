@@ -23,6 +23,8 @@
 - Add a clean-consumer packed npm artifact smoke test to the Node 22/24 CI matrix and document the explicit legacy API surface and trust boundaries.
 - Re-export the core SDK 3.0.1 `MajikSignatureOrderV3` class and its JSON/verification types from the client package root; add JSON/CBOR round-trip, client-adapter verification, and tampered-order regressions.
 - Keep the native Node ESM root-import follow-up open: key-client 1.6.0's source entry still contains an extensionless relative re-export, so the published artifact must be checked before claiming strict Node ESM compatibility.
+- Adapt V3 re-signing to core 3.0.1's authenticated predecessor-chain requirement: re-signing now starts a fresh envelope while retaining prior signer/algorithm and quorum constraints unless replaced.
+- Forward the explicit `allowEmbeddedSigners` compatibility opt-in through both embedded and detached V3 verification; caller-trusted signer verification remains the default.
 
 ### Breaking changes
 
