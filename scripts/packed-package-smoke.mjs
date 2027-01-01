@@ -184,7 +184,7 @@ try {
   // this artifact-integrity check and is tested by the dependency packages.
   const runtimeFiles = await collectJavaScriptFiles(distributionDirectory);
   assert.ok(runtimeFiles.length > 0, "packed dist must contain JavaScript files");
-  const importPattern = /(?:from\s*|import\s*\\(\s*)["'](\\.[^"']+)["']/g;
+  const importPattern = /(?:from\s*|import\s*\(\s*)["'](\.[^"']+)["']/g;
 
   for (const runtimeFile of runtimeFiles) {
     const source = await readFile(runtimeFile, "utf8");
