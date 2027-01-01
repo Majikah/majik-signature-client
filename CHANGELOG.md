@@ -4,7 +4,7 @@
 
 ### V3-first core integration (Phases A–C)
 
-- Upgrade to `@majikah/majik-signature@^3.0.1`, align `@majikah/majik-key@^1.6.0`, and upgrade the base `@majikah/majik-key-client` dependency to `^1.6.0`.
+- Upgrade to `@majikah/majik-signature@^3.0.1`, align `@majikah/majik-key@^1.6.0`, and upgrade the base `@majikah/majik-key-client` dependency to `^1.6.1`.
 - Make unsuffixed content, embedded/detached file, seal, batch/MJKSMAP, SignRoom session, and TSA creation APIs V3-first.
 - Extend record JSON/CBOR parsing and hash metadata to V1/V2/V3 while preserving version-specific wire records.
 - Route V1/V2 compatibility workflows through explicit legacy core APIs and never retry a declared-version failure under another protocol.

@@ -85,7 +85,6 @@ try {
     consumerDirectory,
   );
 
-
   // Exercise the package root through Node's native ESM loader in a clean
   // consumer. This covers this package and its complete runtime dependency graph.
   const nativeImportSource = [
@@ -93,7 +92,7 @@ try {
     'if (typeof MajikSignatureClient !== "function") throw new Error("Missing MajikSignatureClient root export");',
     'if (typeof MajikSignatureOrderV3 !== "function") throw new Error("Missing MajikSignatureOrderV3 root export");',
     'console.log("Native Node ESM package-root import passed.");',
-  ].join("\\n");
+  ].join("\n");
   const nativeImport = spawnSync(
     process.execPath,
     ["--input-type=module", "--eval", nativeImportSource],
@@ -106,7 +105,7 @@ try {
         "Native Node ESM package-root import failed.",
         nativeImport.stdout,
         nativeImport.stderr,
-      ].filter(Boolean).join("\\n"),
+      ].filter(Boolean).join("\n"),
     );
   }
 
