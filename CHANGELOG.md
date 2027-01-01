@@ -13,6 +13,16 @@
 - Add client adapters for V3 revision-chain commitments, signed signing-order attestations, and seal-bound chain-anchor requests/evidence.
 - Add default-V3 and historical V1/V2 compatibility regressions; update API documentation for 3.0.0.
 
+### Explicit legacy compatibility and assurance (Phases D–E)
+
+- Add version-pinned V1/V2 wrappers for raw signing, record creation, JSON and transport serialization, embedded/detached files, seals, per-file batch fan-out, detached MJKSMAP/sidecar batches, and streaming batches.
+- Surface the supported legacy V1 detached SignRoom and TSA issuance/verification workflows as `signSessionFileV1()`, `verifySessionFileV1()`, `signTSAV1()`, and `verifyTSAV1()`.
+- Keep unsuffixed methods V3-first; explicit compatibility helpers pin their declared protocol internally and reject unexpected result-version drift where the result carries a version discriminator.
+- Make malformed V2 detached MJKSIG parsing strict by inspecting the declared container version before calling the V2 parser; do not retry malformed V2 sidecars through the V1 parser.
+- Add compatibility and security regressions for V1/V2 raw/file/batch/session/TSA creation, mixed-version map parsing, truncated sidecars/manifests, protocol-label substitution, trusted-key mismatch, revision-chain tampering, and chain-anchor evidence binding.
+- Add a clean-consumer packed npm artifact smoke test to the Node 22/24 CI matrix and document the explicit legacy API surface and trust boundaries.
+- The V3 signing-order verifier remains a thin adapter to the core capability registry. Core SDK 3.0.0 does not yet publicly export the V3 order constructor/parser; this is documented as an upstream interoperability limitation rather than reimplemented in the client.
+
 ### Breaking changes
 
 - Unsuffixed creation defaults change from V2 to V3. Callers that require V2 must pass `protocolVersion: 2` or use an explicit V2 helper.
