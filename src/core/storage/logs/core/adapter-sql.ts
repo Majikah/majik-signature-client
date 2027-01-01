@@ -1,13 +1,13 @@
 // src/storage/adapters/log/sql-log-adapter-base.ts
 
-import { BaseLogJSON } from "../../../log/core/types";
-import { LogType } from "../../../log/core/enums";
+import { BaseLogJSON } from "../../../log/core/types.js";
+import { LogType } from "../../../log/core/enums.js";
 import {
   MajikStorageAdapter,
   StorageQuery,
   StorageSource,
-} from "../../storage-adapter";
-import { SQLiteDatabase } from "../../sql-db-manager";
+} from "../../storage-adapter.js";
+import { SQLiteDatabase } from "../../sql-db-manager.js";
 
 export interface SQLiteLogColumn<TJSON> {
   /** Kept identical to the JSON property name on purpose — StorageQuery.where
