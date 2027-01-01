@@ -16,6 +16,7 @@
  */
 
 import { KeyId, MajikKey, MajikKeyAddress } from "@majikah/majik-key";
+import { decode as decodeCbor } from "cbor-x";
 
 import {
   BatchFileInput,
@@ -416,6 +417,70 @@ export interface MjksMapStreamingVerifyOptionsV2
   contactId?: string;
   address?: MajikKeyAddress;
   key?: MajikKey;
+}
+
+/**
+ * Read the logical schema version from a bounded MJKSMAP container. The
+ * container byte identifies JSON vs CBOR encoding; the decoded payload's
+ * version field identifies the actual V1/V2/V3 manifest schema.
+ */
+async function detectMjksMapProtocol(input: MjksMapInput): Promise<1 | 2 | 3> {
+  if (input instanceof MajikSignatureMap) return 1;
+  if (input instanceof MajikSignatureMapV2) return 2;
+  if (input instanceof MajikSignatureMapV3) return 3;
+
+  if (!(input instanceof Blob) && !(input instanceof Uint8Array)) {
+    const version = (input as { version?: unknown }).version;
+    if (version === 1 || version === 2 || version === 3) return version;
+    throw new TypeError("MJKSMAP JSON must declare schema version 1, 2, or 3");
+  }
+
+  const raw = input instanceof Blob
+    ? new Uint8Array(await input.arrayBuffer())
+    : Uint8Array.from(input);
+  const headerLength = 13;
+  const maximumBytes = 16 * 1024 * 1024;
+  const magic = [0x4d, 0x4a, 0x4b, 0x53, 0x4d, 0x41, 0x50];
+
+  if (raw.byteLength < headerLength + 1 || raw.byteLength > maximumBytes + headerLength) {
+    throw new TypeError("MJKSMAP container length is outside the supported range");
+  }
+  for (let i = 0; i < magic.length; i++) {
+    if (raw[i] !== magic[i]) throw new TypeError("Malformed MJKSMAP magic");
+  }
+  if (raw[8] !== 0) throw new TypeError("Malformed MJKSMAP reserved header byte");
+
+  const payloadLength = new DataView(raw.buffer, raw.byteOffset, raw.byteLength).getUint32(9, false);
+  if (payloadLength === 0 || payloadLength > maximumBytes || headerLength + payloadLength !== raw.byteLength) {
+    throw new TypeError("Malformed MJKSMAP payload length");
+  }
+
+  const payload = raw.subarray(headerLength);
+  let decoded: unknown;
+  if (raw[7] === 1) {
+    try {
+      decoded = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(payload)) as unknown;
+    } catch (error) {
+      throw new TypeError("MJKSMAP JSON payload is malformed", { cause: error });
+    }
+  } else if (raw[7] === 2) {
+    try {
+      decoded = decodeCbor(payload) as unknown;
+    } catch (error) {
+      throw new TypeError("MJKSMAP CBOR payload is malformed", { cause: error });
+    }
+  } else {
+    throw new TypeError("Unsupported MJKSMAP container encoding");
+  }
+
+  if (!decoded || typeof decoded !== "object" || Array.isArray(decoded)) {
+    throw new TypeError("MJKSMAP payload must be an object");
+  }
+  const version = (decoded as { version?: unknown }).version;
+  if (version !== 1 && version !== 2 && version !== 3) {
+    throw new TypeError("MJKSMAP payload must declare schema version 1, 2, or 3");
+  }
+  return version;
 }
 
 /** Structured verification summary for legacy V1 manifests. */
