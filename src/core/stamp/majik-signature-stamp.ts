@@ -5,7 +5,7 @@ import type {
   MajikFileIdentity,
   MajikFileJSON,
 } from "@majikah/majik-file";
-import { arrayToBase64, base64ToUint8Array } from "../utils/utilities";
+import { arrayToBase64, base64ToUint8Array } from "../utils/utilities.js";
 
 export type StampAssetKind = "image" | "audio" | "video" | "text";
 
