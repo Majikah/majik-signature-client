@@ -119,7 +119,6 @@ try {
   const publicDeclarations = await readFile(declarationEntry, "utf8");
   const clientApiDeclarations = await readFile(clientDeclarations, "utf8");
   for (const symbol of [
-    "MajikSignatureClient",
     "MajikSignatureEnvelopeV3",
     "MajikSignatureRecordV3",
   ]) {
@@ -128,6 +127,14 @@ try {
       `packed public declarations are missing ${symbol}`,
     );
   }
+  assert.ok(
+    publicDeclarations.includes("./majik-signature-client.js"),
+    "packed root declarations do not re-export the client API",
+  );
+  assert.ok(
+    clientApiDeclarations.includes("MajikSignatureClient"),
+    "packed client declarations are missing MajikSignatureClient",
+  );
 
   const requiredMethods = [
     "signV1",
@@ -177,7 +184,7 @@ try {
   // this artifact-integrity check and is tested by the dependency packages.
   const runtimeFiles = await collectJavaScriptFiles(distributionDirectory);
   assert.ok(runtimeFiles.length > 0, "packed dist must contain JavaScript files");
-  const importPattern = /(?:from\\s*|import\\s*\\(\\s*)["'](\\.[^"']+)["']/g;
+  const importPattern = /(?:from\s*|import\s*\\(\s*)["'](\\.[^"']+)["']/g;
 
   for (const runtimeFile of runtimeFiles) {
     const source = await readFile(runtimeFile, "utf8");
