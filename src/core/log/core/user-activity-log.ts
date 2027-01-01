@@ -1,9 +1,9 @@
-import { AuditAction, AuditActions, LogTypes } from "./enums";
-import { LogError } from "./error";
-import { BaseLog } from "./log-entry";
-import { UserActivityLogJSON } from "./types";
+import { AuditAction, AuditActions, LogTypes } from "./enums.js";
+import { LogError } from "./error.js";
+import { BaseLog } from "./log-entry.js";
+import { UserActivityLogJSON } from "./types.js";
 import { MajikFileIdentity } from "@majikah/majik-file";
-import { arrayToBase64 } from "../../utils/utilities";
+import { arrayToBase64 } from "../../utils/utilities.js";
 
 export interface CreateUserActivityLogOptions {
   id?: string;
