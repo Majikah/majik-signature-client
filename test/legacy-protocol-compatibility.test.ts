@@ -191,6 +191,22 @@ describe("Phase D: explicit V1/V2 compatibility entry points", () => {
     expect(signedSession.signature.toJSON().sessionContextHash).toBeDefined();
     expect(sessionVerification.valid).toBe(true);
 
+    const wrongChallenge = await client.verifySessionFileV1(
+      file,
+      signedSession.envelope,
+      {
+        expectedSessionContexts: {
+          [key.fingerprint]: {
+            ...sessionContext,
+            challengeId: "different-one-time-challenge",
+          },
+        },
+        expectedSignerPublicKeys: { [key.fingerprint]: publicKeys },
+        now: new Date(STAMP),
+      },
+    );
+    expect(wrongChallenge.valid).toBe(false);
+
     const record = await client.signContentV1("V1 timestamp target");
     const tsaToken = await client.signTSAV1(
       record.buildTSARequestPayload(),
@@ -214,6 +230,42 @@ describe("Phase E: adversarial and cross-version regressions", () => {
 
   beforeEach(async () => {
     client = await createClient(key);
+  });
+
+  it("keeps V3 policy integrity separate from caller trust and enforces signer requirements", async () => {
+    const file = blobFromText("V3 trust and policy evidence");
+    const expected = MajikSignatureClient.expectedSignerFromKey(key);
+    const signed = await client.signFile(file, {
+      timestamp: STAMP,
+      policy: {
+        signers: { mode: "allowlist", allowedSigners: [expected] },
+        algorithms: { mode: "issuer" },
+        requiredSigners: [key.fingerprint],
+        quorum: { minimumSigners: 1 },
+      },
+    });
+
+    const accepted = await client.verifyFile(signed.blob, {
+      expectedSigners: [expected],
+      requireTrustedSigners: true,
+      requiredSigners: [key.fingerprint],
+      quorum: { minimumSigners: 1 },
+      now: new Date(STAMP),
+    });
+    expect(accepted.valid).toBe(true);
+    expect(accepted.fileVerification?.policyIntegrity.valid).toBe(true);
+    expect(accepted.fileVerification?.policyEvaluation.satisfied).toBe(true);
+    expect(accepted.fileVerification?.trusted).toBe(true);
+
+    const wrongIdentity = MajikSignatureClient.expectedSignerFromKey(wrongKey);
+    const rejected = await client.verifyFile(signed.blob, {
+      expectedSigners: [wrongIdentity],
+      requireTrustedSigners: true,
+      now: new Date(STAMP),
+    });
+    expect(rejected.valid).toBe(false);
+    expect(rejected.fileVerification?.policyIntegrity.valid).toBe(true);
+    expect(rejected.fileVerification?.trusted).toBe(false);
   });
 
   it("rejects a truncated V2 sidecar without invoking the V1 envelope parser", async () => {
